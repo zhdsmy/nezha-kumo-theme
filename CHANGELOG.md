@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-01
+
+- An end date with only a day (stored at midnight) now counts as current through that day: it shows "Expires today" instead of "Expired", and auto-renewing nodes renew that day. End dates with an exact time are unchanged.
+- The admin end-date picker now fills in 23:59:59 for a new date, so a date without a known time lasts through the whole day.
+
 ## [1.0.0] - 2026-11-21
 
 - First stable release.
