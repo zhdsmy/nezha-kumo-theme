@@ -86,3 +86,19 @@ test("cycle estimates preserve clock precision without inventing milliseconds", 
             `2026-02-28T${clock}+08:00`,
         )
 })
+
+test.each([
+    [true, "23:59:59"],
+    [false, "00:00:00"],
+])("a new date with end=%s defaults to %s", (end, clock) => {
+    const change = vi.fn()
+    render(<DateInput end={end} label="Date" onChange={change} />)
+    fireEvent.click(screen.getByRole("button", { name: /^Date · / }))
+    expect(
+        (screen.getByLabelText(`Date · ${i18n.t("PublicNote.Time")}`) as HTMLInputElement).value,
+    ).toBe(clock.slice(0, 5))
+    fireEvent.click(screen.getAllByRole("button", { name: /\d{4}年\d{1,2}月\d{1,2}日/ })[10])
+    expect(change).toHaveBeenLastCalledWith(
+        expect.stringMatching(new RegExp(`^\\d{4}-\\d\\d-\\d\\dT${clock}[+-]\\d\\d:\\d\\d$`)),
+    )
+})

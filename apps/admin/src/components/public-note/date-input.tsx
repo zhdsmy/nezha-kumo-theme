@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import {
+    END_OF_DAY,
     NO_EXPIRY,
     addCycle,
     parseCycle,
@@ -47,7 +48,10 @@ export function DateInput({
             ? new Date(`${value!.slice(0, 10)}T12:00:00`)
             : new Date(time)
         : undefined
-    const clock = /[T ](\d{2}:\d{2})/.exec(value || "")?.[1] || "00:00"
+    // A new end date has no known time: keep it current through the whole day.
+    const fallbackClock = end && !value ? END_OF_DAY : undefined
+    const clock =
+        /[T ](\d{2}:\d{2})/.exec(value || "")?.[1] || (fallbackClock ?? "00:00").slice(0, 5)
     const [clockDraft, setClockDraft] = useState(clock)
     useEffect(() => setClockDraft(clock), [clock])
     const commitTime = () => {
@@ -107,7 +111,7 @@ export function DateInput({
                                     endMonth={new Date(2100, 11)}
                                     onChange={(date) => {
                                         if (!date) return
-                                        onChange(writeNoteDate(date, value))
+                                        onChange(writeNoteDate(date, value, fallbackClock))
                                     }}
                                 />
                             </div>

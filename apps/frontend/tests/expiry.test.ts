@@ -440,3 +440,52 @@ describe("Goal 3: time progression across midnight and renewal timestamps", () =
         expect(autoNode.expiredAt).toBe(Date.parse("2026-11-18T14:00:00+08:00"))
     })
 })
+
+describe("date-only end dates stay current through their day", () => {
+    it("shows a bare local midnight as expiring today until the next midnight", () => {
+        const node = makeNode({ expiredAt: localAt(2026, 12, 1, 0, 0, 0) })
+        expect(resolveExpiry(node, localAt(2026, 12, 1, 12, 0, 0))).toEqual({
+            kind: "expiring",
+            at: node.expiredAt,
+            days: 0,
+            level: "danger",
+        })
+        expect(resolveExpiry(node, localAt(2026, 12, 1, 23, 59, 59))?.kind).toBe("expiring")
+        expect(resolveExpiry(node, localAt(2026, 12, 2, 0, 0, 0))).toEqual({
+            kind: "expired",
+            at: node.expiredAt,
+            level: "danger",
+        })
+    })
+
+    it("reads midnight in the note's own zone as a date too", () => {
+        const node = makeNoteNode("ny", { endDate: "2026-12-01T00:00:00-05:00", autoRenewal: "0" })
+        expect(resolveExpiry(node, Date.parse("2026-12-01T20:00:00-05:00"))?.kind).toBe("expiring")
+        expect(resolveExpiry(node, Date.parse("2026-12-02T00:00:00-05:00"))?.kind).toBe("expired")
+    })
+
+    it("keeps exact times exact", () => {
+        const node = makeNoteNode("exact", {
+            endDate: "2026-12-01T14:00:00+08:00",
+            autoRenewal: "0",
+        })
+        expect(resolveExpiry(node, Date.parse("2026-12-01T13:59:59+08:00"))?.kind).toBe("expiring")
+        expect(resolveExpiry(node, Date.parse("2026-12-01T14:00:01+08:00"))?.kind).toBe("expired")
+    })
+
+    it("renews a date-only auto-renewal on its day instead of skipping a cycle", () => {
+        const node = makeNode({
+            expiredAt: localAt(2026, 1, 1, 0, 0, 0),
+            autoRenewal: true,
+            cycle: { count: 1, unit: "Month" },
+        })
+        expect(resolveExpiry(node, localAt(2026, 2, 1, 12, 0, 0))).toEqual({
+            kind: "renews",
+            at: localAt(2026, 2, 1, 0, 0, 0),
+            days: 0,
+        })
+        expect(resolveExpiry(node, localAt(2026, 2, 2, 0, 0, 1))?.at).toBe(
+            localAt(2026, 3, 1, 0, 0, 0),
+        )
+    })
+})

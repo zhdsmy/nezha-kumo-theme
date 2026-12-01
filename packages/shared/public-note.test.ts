@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+    END_OF_DAY,
     addCycle,
     cycleDays,
     parseAmount,
@@ -133,6 +134,10 @@ test("calendar edits preserve offsets and zone-less month arithmetic uses local 
             "2026-02-28T10:20:30-04:00",
         )
         assert.equal(writeNoteDate(new Date(2026, 1, 28)), "2026-02-28T00:00:00+08:00")
+        assert.equal(
+            writeNoteDate(new Date(2026, 1, 28), "", END_OF_DAY),
+            "2026-02-28T23:59:59+08:00",
+        )
         assert.equal(
             addCycle("2026-01-31T00:00:00", { count: 1, unit: "Month" }),
             "2026-02-28T00:00:00+08:00",

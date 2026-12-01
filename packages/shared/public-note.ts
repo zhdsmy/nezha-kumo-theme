@@ -154,10 +154,12 @@ export function parseNoteDate(value: unknown): number | undefined {
     return Number.isFinite(time) ? time : undefined
 }
 const noteZone = (value: string) => /(?:Z|[+-]\d{2}:?\d{2})$/i.exec(value)?.[0]
-export function writeNoteDate(date: Date, source = ""): string {
+/** End dates without a known time default to the last second of the day. */
+export const END_OF_DAY = "23:59:59"
+export function writeNoteDate(date: Date, source = "", fallbackClock = "00:00:00"): string {
     const pad = (value: number) => String(value).padStart(2, "0")
     const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-    const clock = /[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/.exec(source)?.[1] || "00:00:00"
+    const clock = /[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)/.exec(source)?.[1] || fallbackClock
     const offset = -new Date(`${day}T${clock}`).getTimezoneOffset()
     const zone =
         noteZone(source) ||
