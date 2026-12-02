@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2] - 2026-12-03
+
+- Admin: Log out now ends the session on the server. Before, the session cookie stayed, so the theme still showed you signed in after you logged out. This needs Nezha's logout endpoint, which v2.8.4 has and v2.7.0 does not; on a dashboard without it, the session still lasts until it expires.
+- Signed in, a Billing view switch in the top bar shows the home cards and cost total either at actual costs (the default) or at plan fees. A node without a private amount counts at its plan fee; node details still list both.
+- The theme and admin top bars now match. Phones get 44 px targets side by side with 18 px icons; from 768 px up, the admin buttons show their labels like the theme's. The admin uses the theme's logo, icons and bold site name, a smaller account avatar, and a home icon for Back to Home. The theme's Dashboard link uses a gear icon.
+- The admin's theme menu uses the theme's wording in English, Simplified Chinese and Japanese.
+- The admin sidebar uses the theme's icons, and admin text is no longer drawn thinner than the theme's on macOS.
+
 ## [1.0.1] - 2026-12-01
 
 - An end date with only a day (stored at midnight) now counts as current through that day: it shows "Expires today" instead of "Expired", and auto-renewing nodes renew that day. End dates with an exact time are unchanged.
