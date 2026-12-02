@@ -112,9 +112,8 @@
     }
 
     body {
-        @apply bg-background text-foreground font-sans text-base antialiased;
+        @apply bg-background text-foreground font-sans text-base;
         letter-spacing: -0.01em;
-        font-synthesis: none;
     }
     .dark {
         color-scheme: dark;
@@ -873,23 +872,9 @@ body,
     height: var(--close-size);
     top: calc(max(1.5rem, env(safe-area-inset-top)) + 0.75rem - var(--close-size) / 2);
 }
-.nk-topbar-actions > :is(button, a[aria-label]) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-}
 @media (max-width: 767px), (pointer: coarse) {
     .nkt-dialog-close {
         --close-size: 44px;
-    }
-    .nk-topbar .nk-drawer-trigger,
-    .nk-topbar-actions > :is(button, a[aria-label]) {
-        width: 44px;
-        height: 44px;
-        min-width: 44px;
     }
     .nkt-server-toolbar button {
         min-height: 44px;

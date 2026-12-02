@@ -38,7 +38,8 @@
     color: inherit;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 500;
+    /* same weight as the sidebar brand, which shows the site name from 768 px up */
+    font-weight: 600;
     text-decoration: none;
 }
 .topbar-reconnect {
@@ -80,10 +81,6 @@
     .nk-topbar-actions {
         margin-inline-end: max(0px, calc((100% - var(--nk-page-max)) / 2));
     }
-}
-.nk-topbar-actions > a {
-    height: 32px;
-    min-width: 32px;
 }
 .brand:hover,
 .topbar-title:hover {
@@ -818,32 +815,7 @@
     min-width: 32px;
     min-height: 32px;
 }
-@media (max-width: 767px) {
-    .nk-topbar {
-        gap: 4px;
-        padding-inline: 12px;
-    }
-    .nk-topbar-actions {
-        gap: 4px;
-    }
-}
 @media (max-width: 767px), (pointer: coarse) {
-    .nk-drawer-trigger,
-    .nk-topbar-actions > button,
-    .nk-topbar-actions > a {
-        height: 44px;
-        min-width: 44px;
-        min-height: 44px;
-    }
-    .nk-topbar-actions > button,
-    .nk-topbar-actions > a {
-        /* icon-only at this size; keep the glyph centered in the 44px target */
-        justify-content: center;
-        padding-inline: 0;
-    }
-    .nk-drawer-trigger {
-        width: 44px;
-    }
     .chart-toolbar:has([role="tablist"]) > button {
         width: 48px;
         height: 48px;

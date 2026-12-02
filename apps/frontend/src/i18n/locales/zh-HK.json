@@ -27,6 +27,8 @@
         "bandwidth": "即時頻寬",
         "cost": "每月開支",
         "costYear": "每年開支",
+        "actualCost": "每月實際開支",
+        "actualCostYear": "每年實際開支",
         "costNodes_other": "{{count}} 台在線付費節點",
         "costLoading": "正在載入匯率…",
         "costUnavailable": "暫時未能取得匯率，無法計算總額"
@@ -169,7 +171,8 @@
         "light": "淺色",
         "dark": "深色",
         "system": "依照系統設定",
-        "language": "語言"
+        "language": "語言",
+        "costBasis": "收費顯示"
     },
     "money": {
         "period": "週期",

@@ -27,6 +27,8 @@
         "bandwidth": "实时带宽",
         "cost": "月度费用",
         "costYear": "年度费用",
+        "actualCost": "月度成本",
+        "actualCostYear": "年度成本",
         "costNodes_other": "{{count}} 台在线付费节点",
         "costLoading": "正在获取汇率…",
         "costUnavailable": "汇率不可用，暂无法合计"
@@ -169,7 +171,8 @@
         "light": "浅色",
         "dark": "深色",
         "system": "跟随系统",
-        "language": "语言"
+        "language": "语言",
+        "costBasis": "费用显示"
     },
     "money": {
         "period": "周期",

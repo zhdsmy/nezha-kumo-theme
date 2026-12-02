@@ -9,7 +9,7 @@
     "theme": {
         "light": "Light",
         "dark": "Dark",
-        "system": "Follow System"
+        "system": "System"
     },
     "Username": "Username",
     "Password": "Password",

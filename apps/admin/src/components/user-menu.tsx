@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router-dom"
 
 import { UserAvatar } from "./ui/avatar"
+import { Button } from "./ui/button"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -26,18 +27,20 @@ export default function UserMenu() {
         profile && (
             <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
                 <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
+                    <Button
+                        variant="ghost"
+                        size="sm"
                         aria-label={profile.username}
                         title={profile.username}
-                        className="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+                        className="shrink-0"
                     >
+                        {/* about the size of the 16–18 px glyphs beside it */}
                         <UserAvatar
                             username={profile.username}
-                            className="size-8 border"
-                            fallbackClassName="text-xs"
+                            className="size-5"
+                            fallbackClassName="text-[9px]"
                         />
-                    </button>
+                    </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
                     <DropdownMenuLabel className="break-all">{profile.username}</DropdownMenuLabel>

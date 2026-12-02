@@ -27,6 +27,8 @@
         "bandwidth": "帯域幅",
         "cost": "月額料金",
         "costYear": "年額料金",
+        "actualCost": "月額コスト",
+        "actualCostYear": "年額コスト",
         "costNodes_other": "オンライン有料ノード {{count}} 台",
         "costLoading": "為替レートを取得中…",
         "costUnavailable": "為替レートを取得できません"
@@ -169,7 +171,8 @@
         "light": "ライト",
         "dark": "ダーク",
         "system": "システム",
-        "language": "言語"
+        "language": "言語",
+        "costBasis": "料金表示"
     },
     "money": {
         "period": "期間",

@@ -1,6 +1,6 @@
 // Region filter and strip adapted from zool-theme/src/pages/HomePage.tsx (MIT, luoleiorg).
 import { useDailyCounters } from "@/app/history"
-import { type MoneyPeriod, setMoneyPeriod, useMoney } from "@/app/money"
+import { type MoneyPeriod, setMoneyPeriod, useCostBasis, useMoney } from "@/app/money"
 import { Link, RESET_EVENT, navigate, usePathname } from "@/app/router"
 import {
     adapter,
@@ -135,7 +135,9 @@ function ServerFacts({ node, snap, showBilling }: RowProps) {
     ]
     if (showBilling)
         facts.push(
-            [t("metric.price"), billing.price(node) || "—"],
+            billing.showActual
+                ? [t("metric.actualCost"), billing.actualPrice(node) || "—"]
+                : [t("metric.price"), billing.price(node) || "—"],
             [t("metric.quota"), <QuotaFact node={node} text={billing.quota(node)} />],
             [t("metric.expiry"), expiry?.text || "—", expiry?.level],
         )
@@ -281,7 +283,9 @@ export function HomePage() {
     const settings = useStore((s) => s.settings)
     const rates = useStore((s) => s.exchangeRates)
     const rateError = useStore((s) => s.exchangeRateError)
+    const loggedIn = useStore((s) => s.session.loggedIn)
     const actual = useStore((s) => s.actualCosts)
+    const showActual = useCostBasis() === "actual" && loggedIn
     const version = useStore((s) => s.liveVersion)
     const [query, setQuery] = useState("")
     const [searchOpen, setSearchOpen] = useState(false)
@@ -376,15 +380,16 @@ export function HomePage() {
         ? nodes.reduce((sum, n) => sum + (snapshots[n.id]?.online ? snapshots[n.id].cpu : 0), 0) /
           online
         : 0
+    // Fees are what the plans list; with actual costs picked, the private notes' amounts count.
     const cost = onlineMonthlyCost(
         nodes,
         snapshots,
         money.currency,
         rates?.rates,
-        actual ?? undefined,
+        showActual ? (actual ?? undefined) : undefined,
     )
     const costValue =
-        cost.amount !== null
+        cost.amount !== null && !(showActual && !actual)
             ? formatMoney(
                   cost.amount * (money.period === "year" ? 12 : 1),
                   money.currency,
@@ -528,7 +533,10 @@ export function HomePage() {
     )
     const groupTitle =
         groups.length === 1 ? groups[0] || t("toolbar.ungrouped") : groups.join(" · ")
-    const costLabel = t(money.period === "year" ? "overview.costYear" : "overview.cost")
+    const year = money.period === "year"
+    const costLabel = showActual
+        ? t(year ? "overview.actualCostYear" : "overview.actualCost")
+        : t(year ? "overview.costYear" : "overview.cost")
     const costHint =
         cost.amount === null
             ? t(rates || rateError ? "overview.costUnavailable" : "overview.costLoading")

@@ -41,7 +41,7 @@ export default function Root() {
         <ThemeProvider>
             {pathname === "/dashboard/login" ? (
                 <div className="nk-shell flex flex-col">
-                    <div className="flex shrink-0 items-center justify-end gap-2 px-4 pt-3">
+                    <div className="nk-topbar-actions flex shrink-0 items-center justify-end gap-2 px-4 pt-3">
                         <AdminActions />
                     </div>
                     <main className="nk-main">

@@ -28,3 +28,19 @@ export function useMoney(): { currency: string; period: MoneyPeriod } {
     const period = useSyncExternalStore(subscribe, getPeriod, getPeriod)
     return { currency: displayCurrency(i18n.resolvedLanguage), period }
 }
+
+/**
+ * Signed in, the home page shows bills either as the plans list them or as the private notes'
+ * actual costs. Kept per browser; actual costs are the default, since signing in is how to see them.
+ */
+export type CostBasis = "fees" | "actual"
+
+const BASIS_KEY = "nkt:cost-basis"
+const getBasis = (): CostBasis => (readStorage(BASIS_KEY) === "fees" ? "fees" : "actual")
+
+export const setCostBasis = (basis: CostBasis) => {
+    writeStorage(BASIS_KEY, basis)
+    listeners.forEach((l) => l())
+}
+
+export const useCostBasis = () => useSyncExternalStore(subscribe, getBasis, getBasis)

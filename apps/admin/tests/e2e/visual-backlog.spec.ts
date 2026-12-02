@@ -252,3 +252,103 @@ test("VPS icon picker searches localized names and aliases and saves the selecte
     await dialog.getByRole("button", { name: "Confirm", exact: true }).click()
     expect((await save).postDataJSON().custom_code).toContain('"1":"vps:aws"')
 })
+
+// Same top-bar rules as the frontend (apps/frontend/tests/topbar.spec.ts).
+async function topbar(page: Page) {
+    return page.evaluate(() => {
+        const r = (el: Element) => el.getBoundingClientRect()
+        const bar = r(document.querySelector(".nk-topbar")!)
+        const drawer = document.querySelector(".nk-drawer-trigger svg")
+        const actions = [...document.querySelectorAll(".nk-topbar-actions > :is(button, a)")]
+        const glyph = (el: Element) =>
+            r(el.querySelector("svg, [data-slot=avatar], .rounded-full")!)
+        return {
+            drawerInset: drawer ? r(drawer).left - bar.left : null,
+            endInset: bar.right - glyph(actions.at(-1)!).right,
+            gaps: actions.slice(1).map((a, i) => r(a).left - r(actions[i]).right),
+            targets: actions.map((a) => {
+                const b = r(a),
+                    g = glyph(a)
+                return {
+                    width: b.width,
+                    height: b.height,
+                    glyph: g.width,
+                    dx: g.left - b.left - (b.right - g.right),
+                    dy: g.top - b.top - (b.bottom - g.bottom),
+                }
+            }),
+            labels: [...document.querySelectorAll(".nk-topbar-actions .nk-action-label")].filter(
+                (l) => r(l).width > 0,
+            ).length,
+        }
+    })
+}
+
+test("X10 top bar matches the frontend at phone and desktop widths", async ({ page }) => {
+    await mockDashboard(page, "zh-CN")
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto("/dashboard/")
+    await expect(page.getByText("Tokyo", { exact: true }).first()).toBeVisible()
+    const phone = await topbar(page)
+    expect(phone.targets).toHaveLength(4)
+    for (const t of phone.targets) {
+        expect.soft(t.width).toBe(44)
+        expect.soft(t.height).toBe(44)
+        expect.soft(Math.abs(t.dx)).toBeLessThanOrEqual(0.5)
+        expect.soft(Math.abs(t.dy)).toBeLessThanOrEqual(0.5)
+    }
+    // three 18 px glyphs like the drawer icon, then the 20 px avatar
+    expect.soft(phone.targets.map((t) => t.glyph)).toEqual([18, 18, 18, 20])
+    expect.soft(phone.gaps).toEqual([0, 0, 0])
+    expect.soft(Math.abs(phone.drawerInset! - phone.endInset)).toBeLessThanOrEqual(1)
+    expect.soft(phone.labels).toBe(0)
+    const title = page.locator(".nk-topbar-content a")
+    expect.soft(await title.evaluate((a) => getComputedStyle(a).fontWeight)).toBe("600")
+
+    await page.setViewportSize({ width: 1440, height: 800 })
+    const desktop = await topbar(page)
+    expect.soft(desktop.labels).toBe(3)
+    for (const t of desktop.targets) expect.soft(t.height).toBe(32)
+    expect.soft(desktop.targets.map((t) => t.glyph)).toEqual([16, 16, 16, 20])
+    const brand = await page
+        .locator(".nk-sidebar:not([data-mobile]) .nk-brand-row a")
+        .evaluate((a) => ({
+            logo: a.querySelector("svg")!.getBoundingClientRect().width,
+            weight: getComputedStyle(a).fontWeight,
+        }))
+    expect.soft(brand).toEqual({ logo: 24, weight: "600" })
+})
+
+test("X11 sidebar icons and text rendering match the frontend", async ({ page }) => {
+    await mockDashboard(page, "zh-CN")
+    await page.setViewportSize({ width: 1440, height: 800 })
+    await page.goto("/dashboard/")
+    await expect(page.getByText("Tokyo", { exact: true }).first()).toBeVisible()
+    const icons = await page
+        .locator(".nk-sidebar:not([data-mobile]) .nk-nav-icon > svg")
+        .evaluateAll((svgs) =>
+            svgs.map((s) => `${s.getAttribute("viewBox")} ${s.getBoundingClientRect().width}`),
+        )
+    expect(icons.length).toBeGreaterThan(10)
+    // Phosphor regular, 16 px, as in the frontend sidebar
+    for (const icon of icons) expect.soft(icon).toBe("0 0 256 256 16")
+    const body = await page.evaluate(() => {
+        const s = getComputedStyle(document.body)
+        return {
+            smoothing: s.getPropertyValue("-webkit-font-smoothing"),
+            synthesis: s.fontSynthesis,
+        }
+    })
+    expect.soft(body).toEqual({ smoothing: "auto", synthesis: "weight style small-caps" })
+})
+
+test("X12 login page actions are labelled from 768 px like the top bar", async ({ page }) => {
+    await mockDashboard(page, "zh-CN", false)
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto("/dashboard/login")
+    const labels = page.locator(".nk-topbar-actions .nk-action-label")
+    await expect(labels).toHaveCount(3)
+    for (const label of await labels.all()) await expect(label).toBeHidden()
+    await page.setViewportSize({ width: 1440, height: 800 })
+    for (const label of await labels.all()) await expect(label).toBeVisible()
+})

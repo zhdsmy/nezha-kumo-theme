@@ -1,5 +1,5 @@
 // Adapted from zool-theme/src/components/bits.tsx (MIT, luoleiorg).
-import { useMoney } from "@/app/money"
+import { useCostBasis, useMoney } from "@/app/money"
 import { useStore } from "@/app/store"
 import { convertAmount } from "@/core/cost"
 import { resolveExpiry } from "@/core/expiry"
@@ -13,6 +13,7 @@ export function useBilling() {
     const actualCosts = useStore((s) => s.actualCosts)
     const rates = useStore((s) => s.exchangeRates)
     const { currency, period } = useMoney()
+    const basis = useCostBasis()
     const cycle = (days: number) => {
         if (days <= 0) return days === -1 ? ` ${t("unit.oneTime")}` : ""
         if (days >= 28 && days <= 31) return t("unit.perMonth")
@@ -37,6 +38,8 @@ export function useBilling() {
     }
     return {
         price,
+        /** Signed in with actual costs picked in the top bar. */
+        showActual: loggedIn && basis === "actual",
         actualPrice(n: NodeInfo) {
             if (!loggedIn || actualCosts === null) return ""
             const actual = actualCosts[n.id]

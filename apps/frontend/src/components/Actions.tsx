@@ -1,3 +1,4 @@
+import { type CostBasis, setCostBasis, useCostBasis } from "@/app/money"
 import { setAppearance, useAppearance } from "@/app/prefs"
 import { adapter, useStore } from "@/app/store"
 import type { Appearance } from "@/core/settings"
@@ -6,13 +7,15 @@ import { Button, DropdownMenu, LinkButton, Loader, Tooltip } from "@cloudflare/k
 import { useSidebar } from "@cloudflare/kumo/components/sidebar"
 import { LinkProvider } from "@cloudflare/kumo/utils"
 import {
+    GearSixIcon,
     GlobeIcon,
     MagnifyingGlassIcon,
     MonitorIcon,
     MoonIcon,
     SignInIcon,
     SunIcon,
-    UserCircleIcon,
+    TagIcon,
+    WalletIcon,
 } from "@phosphor-icons/react"
 import {
     type ComponentType,
@@ -125,6 +128,9 @@ export function Actions() {
     )
     const session = useStore((s) => s.session)
     const hidden = useStore((s) => s.settings.hideAdminEntry)
+    const showsCost = useStore((s) => s.settings.showBilling || s.settings.showCost)
+    const basis = useCostBasis()
+    const basisLabel = (b: CostBasis) => t(b === "actual" ? "metric.actualCost" : "metric.price")
     const toggleSearch = useCallback((open?: boolean) => {
         setSearchDialogOpen(open)
     }, [])
@@ -183,6 +189,34 @@ export function Actions() {
     }, [login, search, Palette, toggleSearch])
     return (
         <>
+            {session.loggedIn && showsCost && (
+                <DropdownMenu>
+                    <DropdownMenu.Trigger>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t("prefs.costBasis")}
+                            title={t("prefs.costBasis")}
+                        >
+                            {basis === "actual" ? <WalletIcon size={16} /> : <TagIcon size={16} />}
+                            <span className="action-label">{basisLabel(basis)}</span>
+                        </Button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="end" className="min-w-36">
+                        <DropdownMenu.RadioGroup
+                            value={basis}
+                            onValueChange={(v: string) => setCostBasis(v as CostBasis)}
+                        >
+                            {(["fees", "actual"] as const).map((b) => (
+                                <DropdownMenu.RadioItem key={b} value={b} closeOnClick>
+                                    {basisLabel(b)}
+                                    <DropdownMenu.RadioItemIndicator />
+                                </DropdownMenu.RadioItem>
+                            ))}
+                        </DropdownMenu.RadioGroup>
+                    </DropdownMenu.Content>
+                </DropdownMenu>
+            )}
             <DropdownMenu>
                 <DropdownMenu.Trigger>
                     <Button
@@ -256,7 +290,7 @@ export function Actions() {
                             aria-label={t("auth.dashboard")}
                             title={t("auth.dashboard")}
                         >
-                            <UserCircleIcon size={16} weight="fill" />
+                            <GearSixIcon size={16} />
                             <span className="action-label">{t("auth.dashboard")}</span>
                         </LinkButton>
                     </LinkProvider>

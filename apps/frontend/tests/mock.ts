@@ -15,6 +15,7 @@ export async function mockNezha(
         highDiskRatio,
         price = "USD 12.00",
         customCode,
+        privateNotes = {},
     }: {
         loggedIn?: boolean
         empty?: boolean
@@ -25,6 +26,8 @@ export async function mockNezha(
         highDiskRatio?: number
         price?: string
         customCode?: string
+        /** Private `note` JSON by server id, served to a signed-in session. */
+        privateNotes?: Record<number, string>
     } = {},
 ) {
     const startedAt = Date.now()
@@ -103,6 +106,15 @@ export async function mockNezha(
                 },
             })
         if (path.endsWith("/server-group")) return route.fulfill({ json: groups })
+        if (path === "/api/v1/server")
+            return route.fulfill({
+                json: signedIn
+                    ? {
+                          success: true,
+                          data: servers.map((s) => ({ id: s.id, note: privateNotes[s.id] ?? "" })),
+                      }
+                    : { success: false, error: "ApiErrorUnauthorized" },
+            })
         if (path.endsWith("/service/server"))
             return route.fulfill({ json: { success: true, data: servers.map((s) => s.id) } })
         if (path.endsWith("/metrics")) {

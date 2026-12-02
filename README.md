@@ -217,7 +217,7 @@ Server billing and plan metadata are stored in Nezha's `public_note` JSON field.
 
 ### Private Actual Renewal Amount (`note`)
 
-Administrators can record an actual renewal cost in Nezha's private **`note`** field (or via the **Private note** editor in Kumo Admin). Public visitors still see only the public price (or none), while signed-in users see the actual cost in fee totals and node **Actual cost** details:
+Administrators can record an actual renewal cost in Nezha's private **`note`** field (or via the **Private note** editor in Kumo Admin). Public visitors still see only the public price (or none). Signed-in users get a **Billing view** switch in the top bar: **Actual cost** (the default) shows the home cards and cost total at actual amounts, and **Plan fee** shows the listed fees. A node without an actual amount counts at its plan fee; node details always list both:
 
 ```json
 {

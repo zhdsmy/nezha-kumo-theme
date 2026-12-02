@@ -7,8 +7,8 @@
     "TableDetails": "行详情",
     "nezha": "哪吒监控",
     "theme": {
-        "light": "亮色",
-        "dark": "暗色",
+        "light": "浅色",
+        "dark": "深色",
         "system": "跟随系统"
     },
     "Username": "用户名",

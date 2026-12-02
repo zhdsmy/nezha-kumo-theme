@@ -124,7 +124,7 @@ body {
     flex-shrink: 0;
     gap: 8px;
 }
-.nk-topbar-actions > button,
+.nk-topbar-actions > :is(button, a),
 .nk-drawer-trigger {
     height: 32px;
     min-width: 32px;
@@ -135,6 +135,44 @@ body {
 }
 .nk-action-label {
     display: none;
+}
+/* Static, so pages outside AppShell (the admin login page) label their actions too. */
+@media (min-width: 768px) {
+    .nk-action-label {
+        display: inline;
+    }
+}
+/* Touch and phone widths get 44 px targets. Below 768 px the actions are icon-only. */
+@media (max-width: 767px), (pointer: coarse) {
+    .nk-drawer-trigger,
+    .nk-topbar-actions > :is(button, a) {
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+    }
+    .nk-drawer-trigger {
+        width: 44px;
+    }
+    .nk-topbar-actions > :is(button, a) {
+        justify-content: center;
+        padding-inline: 0;
+    }
+}
+/* Targets sit edge to edge, and the glyphs match the 18 px drawer icon. */
+@media (max-width: 767px) {
+    .nk-topbar {
+        gap: 4px;
+        padding-inline: 12px;
+    }
+    .nk-topbar-actions {
+        gap: 0;
+    }
+    /* Kumo buttons wrap their content in span.contents */
+    .nk-topbar-actions > :is(button, a) > svg,
+    .nk-topbar-actions > :is(button, a) > .contents > svg {
+        width: 18px;
+        height: 18px;
+    }
 }
 .nk-main {
     flex: 1;

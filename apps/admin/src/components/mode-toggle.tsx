@@ -7,19 +7,20 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Monitor, Moon, Sun } from "lucide-react"
+import { MonitorIcon, MoonIcon, SunIcon } from "@phosphor-icons/react"
 import { useTranslation } from "react-i18next"
 
 export function ModeToggle() {
     const { t } = useTranslation()
     const { theme, setTheme } = useTheme()
-    const Icon = theme === "system" ? Monitor : theme === "dark" ? Moon : Sun
+    const Icon = theme === "system" ? MonitorIcon : theme === "dark" ? MoonIcon : SunIcon
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" title={t("Theme")} aria-label={t("Theme")}>
-                    <Icon className="h-[1.2rem] w-[1.2rem]" />
+                <Button variant="ghost" size="sm" title={t("Theme")} aria-label={t("Theme")}>
+                    <Icon size={16} />
+                    <span className="nk-action-label">{t(`theme.${theme}`)}</span>
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

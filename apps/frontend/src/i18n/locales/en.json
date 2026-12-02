@@ -30,6 +30,8 @@
         "bandwidth": "Bandwidth",
         "cost": "Monthly fees",
         "costYear": "Yearly fees",
+        "actualCost": "Monthly cost",
+        "actualCostYear": "Yearly cost",
         "costNodes_one": "across {{count}} online paid node",
         "costNodes_other": "across {{count}} online paid nodes",
         "costLoading": "Loading exchange rates…",
@@ -180,7 +182,8 @@
         "light": "Light",
         "dark": "Dark",
         "system": "System",
-        "language": "Language"
+        "language": "Language",
+        "costBasis": "Billing view"
     },
     "money": {
         "period": "Period",
