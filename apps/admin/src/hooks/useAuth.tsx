@@ -14,6 +14,7 @@ import { useServerStore } from "./useServerStore"
 const AuthContext = createContext<AuthContextProps>({
     profile: undefined,
     loading: true,
+    oauthPending: false,
     login: () => {},
     loginOauth2: () => {},
     logout: () => {},
@@ -37,6 +38,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setSession((value) => value + 1)
     }, [])
     const [loading, setLoading] = useState(true)
+    // Kept here, not in Login: the session reset below remounts Login mid-callback.
+    const [oauthPending, setOauthPending] = useState(false)
     const { t } = useTranslation()
 
     // An explicit login/logout (or its getProfile) resolving while the initial
@@ -98,6 +101,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     )
 
     const loginOauth2 = useCallback(async () => {
+        setOauthPending(true)
         try {
             dismissError()
             // Consume the callback before cache isolation can remount Login.
@@ -118,6 +122,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             showError(error.message)
         } finally {
             setLoading(false)
+            setOauthPending(false)
         }
     }, [navigate, setProfile, clearSessionData, showError, dismissError])
 
@@ -147,11 +152,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         () => ({
             profile,
             loading,
+            oauthPending,
             login,
             loginOauth2,
             logout,
         }),
-        [profile, loading, login, loginOauth2, logout],
+        [profile, loading, oauthPending, login, loginOauth2, logout],
     )
     return (
         <AuthContext.Provider value={value}>

@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Admin: While an OAuth sign-in is in progress, from the click on the provider button until the provider's page loads, and again while the dashboard checks the provider's answer, the login page disables the username and password fields, Log in and the provider buttons, and shows a spinner on the provider button.
+
 ## [1.0.2] - 2026-12-03
 
 - Admin: Log out now ends the session on the server. Before, the session cookie stayed, so the theme still showed you signed in after you logged out. This needs Nezha's logout endpoint, which v2.8.4 has and v2.7.0 does not; on a dashboard without it, the session still lasts until it expires.

@@ -32,17 +32,32 @@ const formSchema = z.object({
 })
 
 function Login() {
-    const { login, loginOauth2 } = useAuth()
+    const { login, loginOauth2, oauthPending } = useAuth()
     const { data: settingData } = useSetting()
     const [loginError, setLoginError] = useState<string | null>(null)
     const { submitting, runSubmit, showError, dismissError } = useSubmitLock()
+    // The provider whose sign-in page is loading. Stays set until the page unloads.
+    const [redirecting, setRedirecting] = useState<string | null>(null)
+    // Covers the first paint of a callback, before loginOauth2 sets oauthPending.
+    const [callback, setCallback] = useState(
+        () => !!new URLSearchParams(window.location.search).get("oauth2"),
+    )
+    const oauthBusy = callback || oauthPending || redirecting !== null
 
     useEffect(() => {
         const oauth2 = new URLSearchParams(window.location.search).get("oauth2")
         if (oauth2) {
             loginOauth2()
+            setCallback(false)
         }
     }, [loginOauth2])
+
+    // Back from the provider's page can restore this page from the bfcache.
+    useEffect(() => {
+        const reset = (e: PageTransitionEvent) => e.persisted && setRedirecting(null)
+        window.addEventListener("pageshow", reset)
+        return () => window.removeEventListener("pageshow", reset)
+    }, [])
 
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),
@@ -61,10 +76,12 @@ function Login() {
     })
 
     async function loginWith(provider: string) {
+        setRedirecting(provider)
         try {
             const redirectUrl = await getOauth2RedirectURL(provider, Oauth2RequestType.LOGIN)
             window.location.assign(redirectUrl.redirect!)
         } catch (error: any) {
+            setRedirecting(null)
             showError(error.message)
         }
     }
@@ -95,6 +112,7 @@ function Login() {
                                         placeholder="admin"
                                         autoComplete="username"
                                         {...field}
+                                        disabled={oauthBusy}
                                         onChange={(e) => {
                                             setLoginError(null)
                                             field.onChange(e)
@@ -116,6 +134,7 @@ function Login() {
                                         placeholder="admin"
                                         autoComplete="current-password"
                                         {...field}
+                                        disabled={oauthBusy}
                                         onChange={(e) => {
                                             setLoginError(null)
                                             field.onChange(e)
@@ -134,7 +153,12 @@ function Login() {
                             {loginError}
                         </p>
                     )}
-                    <Button type="submit" className="w-full" loading={submitting} disabled={submitting}>
+                    <Button
+                        type="submit"
+                        className="w-full"
+                        loading={submitting}
+                        disabled={submitting || oauthBusy}
+                    >
                         {t("Login")}
                     </Button>
                 </form>
@@ -155,6 +179,8 @@ function Login() {
                         key={p}
                         variant="secondary"
                         className="w-full"
+                        loading={redirecting === p || callback || oauthPending}
+                        disabled={submitting || oauthBusy}
                         onClick={() => loginWith(p)}
                     >
                         <OAuthProviderIcon provider={p} className="size-4" />

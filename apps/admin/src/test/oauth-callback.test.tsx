@@ -14,9 +14,19 @@ vi.mock("@/api/user", () => ({ getProfile: vi.fn(), login: vi.fn(), logout: vi.f
 vi.mock("@/api/api", () => ({
     swrFetcher: vi.fn(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10))
-        return { config: { site_name: "Callback test" } }
+        return { config: { site_name: "Callback test", oauth2_providers: ["GitHub"] } }
     }),
 }))
+
+function expectLoginForm(disabled: boolean) {
+    const controls = [
+        screen.getByRole("textbox", { name: /username|用户名/i }),
+        document.querySelector<HTMLInputElement>('input[autocomplete="current-password"]')!,
+        screen.getByRole("button", { name: /^(log in|登录)$/i }),
+        screen.getByRole("button", { name: /github/i }),
+    ]
+    for (const control of controls) expect((control as HTMLInputElement).disabled).toBe(disabled)
+}
 
 afterEach(() => {
     cleanup()
@@ -67,6 +77,8 @@ test.each(["success", "failure"])(
         expect(window.location.search).toBe("")
         expect(requests).toHaveLength(2)
         expect(useServerStore.getState().server).toBeUndefined()
+        await screen.findByRole("button", { name: /github/i })
+        expectLoginForm(true)
         await act(async () => {
             if (outcome === "success") requests[1].resolve({ id: 2, role: 1 })
             else requests[1].reject(new Error("MOCK_PROFILE_DENIED"))
@@ -80,6 +92,7 @@ test.each(["success", "failure"])(
             expect(errorToast).toHaveBeenCalledWith("MOCK_PROFILE_DENIED")
             expect(window.location.pathname).toBe("/dashboard/login")
             expect(useMainStore.getState().profile).toBeUndefined()
+            expectLoginForm(false)
         }
         expect(requests).toHaveLength(2)
         router.dispose()
