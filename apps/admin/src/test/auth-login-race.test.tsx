@@ -37,6 +37,7 @@ vi.mock("@/api/user", () => ({
         return Promise.resolve({ id: 42, role: 0 })
     }),
     login: () => loginRequest(),
+    logout: vi.fn(async () => {}),
 }))
 
 beforeEach(() => {

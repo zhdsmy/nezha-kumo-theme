@@ -28,6 +28,7 @@ vi.mock("react-router-dom", () => ({
 let initialProfilePromise: Promise<any>
 let getProfileCall = 0
 const loginRequest = vi.fn(async () => {})
+const logoutRequest = vi.fn(async () => {})
 vi.mock("@/api/user", () => ({
     getProfile: vi.fn(() => {
         getProfileCall++
@@ -35,6 +36,7 @@ vi.mock("@/api/user", () => ({
         return Promise.resolve({ id: 42, role: 0 })
     }),
     login: () => loginRequest(),
+    logout: () => logoutRequest(),
 }))
 
 beforeEach(() => {
@@ -186,3 +188,43 @@ test.each(["login", "loginOauth2"] as const)(
         history.mockRestore()
     },
 )
+
+test("logout() has the backend expire the session, then clears nz-csrf", async () => {
+    const { AuthProvider, useAuth } = await import("@/hooks/useAuth")
+    document.cookie = "nz-csrf=token; path=/"
+    let cookiesAtRequest = ""
+    let finish: () => void = () => {}
+    logoutRequest.mockImplementationOnce(() => {
+        cookiesAtRequest = document.cookie
+        return new Promise<void>((resolve) => {
+            finish = resolve
+        })
+    })
+
+    const captured: { auth?: ReturnType<typeof useAuth> } = {}
+    function Capture() {
+        captured.auth = useAuth()
+        return null
+    }
+    await act(async () => {
+        render(
+            <AuthProvider>
+                <Capture />
+            </AuthProvider>,
+        )
+    })
+
+    await act(async () => {
+        captured.auth!.logout()
+    })
+    expect(logoutRequest).toHaveBeenCalledTimes(1)
+    // the request's CSRF check needs the cookie, so it stays until the reply
+    expect(cookiesAtRequest).toContain("nz-csrf=token")
+    expect(document.cookie).toContain("nz-csrf=token")
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+
+    await act(async () => {
+        finish()
+    })
+    expect(document.cookie).not.toContain("nz-csrf")
+})

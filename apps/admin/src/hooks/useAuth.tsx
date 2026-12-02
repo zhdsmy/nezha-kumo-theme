@@ -1,5 +1,5 @@
 import { useErrorToast } from "@/hooks/useSubmitLock"
-import { getProfile, login as loginRequest } from "@/api/user"
+import { getProfile, login as loginRequest, logout as logoutRequest } from "@/api/user"
 import { clearMCPOAuthReturn, consumeMCPOAuthReturn } from "@/lib/mcp-oauth-navigation"
 import { AuthContextProps } from "@/types"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
@@ -123,16 +123,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const logout = useCallback(() => {
         clearMCPOAuthReturn()
-        authEpoch.current++
+        const epoch = ++authEpoch.current
         clearSessionData()
-        document.cookie.split(";").forEach(function (c) {
-            document.cookie = c
-                .replace(/^ +/, "")
-                .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/")
-        })
         setProfile(undefined)
         setLoading(false)
         navigate("/dashboard/login", { replace: true })
+        // Only the backend can expire the session cookie. Its CSRF check needs
+        // nz-csrf, so clear the readable cookies after it answers, unless a new
+        // login has started meanwhile.
+        void logoutRequest()
+            .catch(() => {})
+            .then(() => {
+                if (authEpoch.current !== epoch) return
+                document.cookie.split(";").forEach(function (c) {
+                    document.cookie = c
+                        .replace(/^ +/, "")
+                        .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/")
+                })
+            })
     }, [navigate, setProfile, clearSessionData])
 
     const value = useMemo(

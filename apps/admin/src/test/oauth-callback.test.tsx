@@ -10,7 +10,7 @@ import { RouterProvider, createBrowserRouter } from "react-router-dom"
 import { toast } from "sonner"
 import { afterEach, expect, test, vi } from "vitest"
 
-vi.mock("@/api/user", () => ({ getProfile: vi.fn(), login: vi.fn() }))
+vi.mock("@/api/user", () => ({ getProfile: vi.fn(), login: vi.fn(), logout: vi.fn() }))
 vi.mock("@/api/api", () => ({
     swrFetcher: vi.fn(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10))

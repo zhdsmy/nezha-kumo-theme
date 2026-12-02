@@ -10,6 +10,11 @@ export const login = async (username: string, password: string): Promise<void> =
     return fetcher<void>(FetcherMethod.POST, "/api/v1/login", { username, password })
 }
 
+// document.cookie cannot remove the session cookie (nz-jwt); only the backend can expire it.
+export const logout = async (): Promise<void> => {
+    return fetcher<void>(FetcherMethod.POST, "/api/v1/logout", null)
+}
+
 export const createUser = async (data: ModelUserForm): Promise<number> => {
     return fetcher<number>(FetcherMethod.POST, "/api/v1/user", data)
 }

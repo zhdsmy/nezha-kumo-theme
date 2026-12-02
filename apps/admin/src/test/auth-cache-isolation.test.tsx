@@ -11,6 +11,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("@/api/user", () => ({
     getProfile: vi.fn(async () => ({ id: 2, role: 1 })),
     login: vi.fn(async () => {}),
+    logout: vi.fn(async () => {}),
 }))
 afterEach(cleanup)
 
