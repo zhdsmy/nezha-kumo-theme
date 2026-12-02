@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.3] - 2026-12-03
 
 - Admin: While an OAuth sign-in is in progress, from the click on the provider button until the provider's page loads, and again while the dashboard checks the provider's answer, the login page disables the username and password fields, Log in and the provider buttons, and shows a spinner on the provider button.
 
