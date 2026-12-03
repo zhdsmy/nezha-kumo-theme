@@ -164,6 +164,7 @@
     },
     "auth": {
         "signIn": "Sign in",
+        "signOut": "Sign out",
         "dashboard": "Dashboard",
         "title": "Sign in",
         "subtitle": "Sign in to manage {{site}}.",

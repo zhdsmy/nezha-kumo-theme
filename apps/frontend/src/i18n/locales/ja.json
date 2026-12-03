@@ -153,6 +153,7 @@
     },
     "auth": {
         "signIn": "ログイン",
+        "signOut": "ログアウト",
         "dashboard": "管理画面",
         "title": "ログイン",
         "subtitle": "{{site}} を管理するにはログインしてください。",

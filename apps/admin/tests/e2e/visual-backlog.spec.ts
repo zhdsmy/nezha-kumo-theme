@@ -178,7 +178,14 @@ test("X09 topbar menus use matching checked rows and trailing indicators", async
     for (const name of ["Theme", "Language"]) {
         await page.getByRole("button", { name, exact: true }).click()
         const menu = page.getByRole("menu")
-        await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+        // Kumo menus scale in from 95 % once the starting style is gone.
+        await expect
+            .poll(() =>
+                menu.evaluate(
+                    (el) => !el.hasAttribute("data-starting-style") && !el.getAnimations().length,
+                ),
+            )
+            .toBe(true)
         const item = menu.locator('[role^="menuitem"]').first()
         heights.push((await box(item)).height)
         const selected = menu.locator("[aria-checked=true]")
@@ -261,7 +268,7 @@ async function topbar(page: Page) {
         const drawer = document.querySelector(".nk-drawer-trigger svg")
         const actions = [...document.querySelectorAll(".nk-topbar-actions > :is(button, a)")]
         const glyph = (el: Element) =>
-            r(el.querySelector("svg, [data-slot=avatar], .rounded-full")!)
+            r(el.querySelector("svg, .nk-avatar")!)
         return {
             drawerInset: drawer ? r(drawer).left - bar.left : null,
             endInset: bar.right - glyph(actions.at(-1)!).right,
@@ -307,7 +314,8 @@ test("X10 top bar matches the frontend at phone and desktop widths", async ({ pa
 
     await page.setViewportSize({ width: 1440, height: 800 })
     const desktop = await topbar(page)
-    expect.soft(desktop.labels).toBe(3)
+    // the three buttons and the account name
+    expect.soft(desktop.labels).toBe(4)
     for (const t of desktop.targets) expect.soft(t.height).toBe(32)
     expect.soft(desktop.targets.map((t) => t.glyph)).toEqual([16, 16, 16, 20])
     const brand = await page

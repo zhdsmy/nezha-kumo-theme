@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Signed in, the theme's last top-bar button is now your account: the admin's colored avatar with your initials, then your name. Its menu has Dashboard and Sign out. Sign out ends the session on the server (Nezha v2.8.4 has the endpoint), and the page then shows you signed out.
+- The admin's account button also shows your name after the avatar, so the menu no longer repeats it. The admin's Theme, Language and account menus now use the theme's menu component, so both top bars open the same menus: same width, row height, text size, padding, check mark and Phosphor icons.
+- Below 768 px both account buttons show only the avatar, like the other top-bar buttons, and the menu names the account at the top.
+
 ## [1.0.4] - 2026-12-03
 
 - OAuth sign-in now shows its own page. From the click on "Continue with GitHub" in the theme's sign-in dialog until GitHub's page loads, a full-window page with a spinner says where you are going, instead of leaving the dialog editable. If the request fails, the dialog comes back with the error. Back from GitHub, the theme page returns as it was. In the admin, the same page covers the login form while the dashboard checks GitHub's answer, and it names the provider you picked in the theme.

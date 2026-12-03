@@ -1,32 +1,23 @@
 import { useAuth } from "@/hooks/useAuth"
 import { useMainStore } from "@/hooks/useMainStore"
-import { LogOut, Settings, User2 } from "lucide-react"
-import { useState } from "react"
+import { DropdownMenu } from "@cloudflare/kumo"
+import { AccountBadge } from "@nezha-kumo/ui"
+import { GearSixIcon, SignOutIcon, UserIcon } from "@phosphor-icons/react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router-dom"
 
-import { UserAvatar } from "./ui/avatar"
 import { Button } from "./ui/button"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuGroup,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from "./ui/dropdown-menu"
 
+// The theme's account menu, with the admin's own pages in it.
 export default function UserMenu() {
     const { t } = useTranslation()
     const { logout } = useAuth()
     const profile = useMainStore((store) => store.profile)
-    const [dropdownOpen, setDropdownOpen] = useState(false)
     const navigate = useNavigate()
     return (
         profile && (
-            <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
-                <DropdownMenuTrigger asChild>
+            <DropdownMenu>
+                <DropdownMenu.Trigger>
                     <Button
                         variant="ghost"
                         size="sm"
@@ -34,39 +25,33 @@ export default function UserMenu() {
                         title={profile.username}
                         className="shrink-0"
                     >
-                        {/* about the size of the 16–18 px glyphs beside it */}
-                        <UserAvatar
-                            username={profile.username}
-                            className="size-5"
-                            fallbackClassName="text-[9px]"
-                        />
+                        <AccountBadge username={profile.username} fallback={<UserIcon />} />
                     </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuLabel className="break-all">{profile.username}</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuGroup>
-                        <DropdownMenuItem
-                            onSelect={() => navigate("/dashboard/profile")}
-                            className="cursor-pointer"
-                        >
-                            <User2 />
-                            {t("Profile")}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                            onSelect={() => navigate("/dashboard/settings")}
-                            className="cursor-pointer"
-                        >
-                            <Settings />
-                            {t("Settings")}
-                        </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={logout} className="cursor-pointer">
-                        <LogOut />
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end">
+                    <DropdownMenu.Group className="nk-account-heading">
+                        <DropdownMenu.Label className="break-all">
+                            {profile.username}
+                        </DropdownMenu.Label>
+                    </DropdownMenu.Group>
+                    <DropdownMenu.Separator className="nk-account-heading" />
+                    <DropdownMenu.Item
+                        icon={UserIcon}
+                        onClick={() => navigate("/dashboard/profile")}
+                    >
+                        {t("Profile")}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                        icon={GearSixIcon}
+                        onClick={() => navigate("/dashboard/settings")}
+                    >
+                        {t("Settings")}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item icon={SignOutIcon} onClick={logout}>
                         {t("Logout")}
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
+                    </DropdownMenu.Item>
+                </DropdownMenu.Content>
             </DropdownMenu>
         )
     )

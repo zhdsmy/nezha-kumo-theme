@@ -1,11 +1,11 @@
 import { type CostBasis, setCostBasis, useCostBasis } from "@/app/money"
 import { setAppearance, useAppearance } from "@/app/prefs"
-import { adapter, useStore } from "@/app/store"
+import { adapter, refresh, useStore } from "@/app/store"
 import type { Appearance } from "@/core/settings"
 import { setLocale } from "@/i18n"
-import { Button, DropdownMenu, LinkButton, Loader, Tooltip } from "@cloudflare/kumo"
+import { Button, DropdownMenu, Loader, Tooltip } from "@cloudflare/kumo"
 import { useSidebar } from "@cloudflare/kumo/components/sidebar"
-import { LinkProvider } from "@cloudflare/kumo/utils"
+import { AccountBadge } from "@nezha-kumo/ui"
 import {
     GearSixIcon,
     GlobeIcon,
@@ -13,8 +13,10 @@ import {
     MonitorIcon,
     MoonIcon,
     SignInIcon,
+    SignOutIcon,
     SunIcon,
     TagIcon,
+    UserIcon,
     WalletIcon,
 } from "@phosphor-icons/react"
 import {
@@ -120,6 +122,7 @@ export function Actions() {
     const search = useSyncExternalStore(subscribeSearch, () => searchOpenState)
     const loadingRef = useRef<HTMLDivElement>(null)
     const [login, setLogin] = useState(false)
+    const [signingOut, setSigningOut] = useState(false)
     const [Palette, setPalette] = useState<ComponentType<SearchPaletteProps> | null>(
         () => cachedPalette,
     )
@@ -135,6 +138,13 @@ export function Actions() {
         setSearchDialogOpen(open)
     }, [])
     useEffect(() => () => setSearchDialogOpen(false), [])
+    const signOut = async () => {
+        setSigningOut(true)
+        // A failed request keeps the session; the reload then shows it still signed in.
+        await adapter.logout().catch(() => {})
+        await refresh()
+        setSigningOut(false)
+    }
     useEffect(() => {
         if (!search || Palette) return
         const previous = document.activeElement as HTMLElement | null
@@ -282,18 +292,38 @@ export function Actions() {
             </DropdownMenu>
             {!hidden &&
                 (session.loggedIn ? (
-                    <LinkProvider>
-                        <LinkButton
-                            href={adapter.adminUrl}
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t("auth.dashboard")}
-                            title={t("auth.dashboard")}
-                        >
-                            <GearSixIcon size={16} />
-                            <span className="action-label">{t("auth.dashboard")}</span>
-                        </LinkButton>
-                    </LinkProvider>
+                    <DropdownMenu>
+                        <DropdownMenu.Trigger>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={session.username}
+                                title={session.username}
+                                loading={signingOut}
+                            >
+                                <AccountBadge username={session.username} fallback={<UserIcon />} />
+                            </Button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Content align="end">
+                            {session.username && (
+                                <>
+                                    <DropdownMenu.Group className="nk-account-heading">
+                                        <DropdownMenu.Label className="break-all">
+                                            {session.username}
+                                        </DropdownMenu.Label>
+                                    </DropdownMenu.Group>
+                                    <DropdownMenu.Separator className="nk-account-heading" />
+                                </>
+                            )}
+                            <DropdownMenu.LinkItem href={adapter.adminUrl} icon={GearSixIcon}>
+                                {t("auth.dashboard")}
+                            </DropdownMenu.LinkItem>
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.Item icon={SignOutIcon} onClick={() => void signOut()}>
+                                {t("auth.signOut")}
+                            </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                    </DropdownMenu>
                 ) : (
                     <Button
                         variant="ghost"

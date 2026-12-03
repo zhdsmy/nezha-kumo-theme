@@ -797,6 +797,17 @@ export const nezha = {
         }
     },
 
+    /** Ends the session on the server. Nezha v2.8.4 has this endpoint; v2.7.0 does not. */
+    async logout() {
+        // Nezha checks the double-submit CSRF pair on cookie-authenticated POSTs.
+        const csrf = /(?:^|;\s*)nz-csrf=([^;]*)/.exec(document.cookie)?.[1]
+        const res = await request<Common<unknown>>("/api/v1/logout", {
+            method: "POST",
+            headers: csrf ? { "X-CSRF-Token": csrf } : {},
+        })
+        if (!res.success) throw new Error("Logout failed")
+    },
+
     async oauthUrl(site: SiteInfo, provider = site.oauthProviders?.[0]) {
         if (!site.oauth || !provider || !site.oauthProviders?.includes(provider)) return null
         const res = await request<Common<{ redirect: string }>>(

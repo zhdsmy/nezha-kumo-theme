@@ -314,7 +314,7 @@ test.describe("Native Kumo parts & mobile/WebKit polish", () => {
         await expect(submitBtn).toHaveAttribute("aria-label", /Signing in/i)
         releaseLogin()
         await expect(loginDialog).toBeHidden()
-        await expect(page.locator('.nk-topbar-actions a[href="/dashboard"]')).toBeVisible()
+        await expect(page.getByRole("button", { name: "fixture", exact: true })).toBeVisible()
 
         // Node latency shave Switch
         await page.goto("/server/6#latency")

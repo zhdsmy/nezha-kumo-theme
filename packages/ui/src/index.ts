@@ -1,4 +1,5 @@
 export * from './contract'
+export { AccountBadge, getAvatarColor, getAvatarInitials } from './avatar'
 export { AppShell } from './shell'
 export { Page } from './page'
 export {

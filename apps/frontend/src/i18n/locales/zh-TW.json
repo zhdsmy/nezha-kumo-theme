@@ -153,6 +153,7 @@
     },
     "auth": {
         "signIn": "登入",
+        "signOut": "登出",
         "dashboard": "管理後台",
         "title": "登入",
         "subtitle": "登入後管理 {{site}}。",

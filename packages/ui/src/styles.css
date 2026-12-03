@@ -142,6 +142,36 @@ body {
         display: inline;
     }
 }
+/* Account button (AccountBadge): initials on a colored circle, then the name. */
+.nk-avatar {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+}
+.nk-avatar > svg {
+    width: 10px;
+    height: 10px;
+}
+.nk-account-name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The account menu names the account only while the button shows just the avatar. */
+@media (min-width: 768px) {
+    .nk-account-heading {
+        display: none;
+    }
+}
 /* Touch and phone widths get 44 px targets. Below 768 px the actions are icon-only. */
 @media (max-width: 767px), (pointer: coarse) {
     .nk-drawer-trigger,

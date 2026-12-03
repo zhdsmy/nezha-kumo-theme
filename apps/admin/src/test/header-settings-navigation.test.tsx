@@ -61,8 +61,10 @@ test("members can reach settings from the account menu", async () => {
         </MemoryRouter>,
     )
     const accountMenu = screen.getByRole("button", { name: "alice" })
-    expect(accountMenu.textContent).toBe("AL")
-    fireEvent.keyDown(accountMenu, { key: "Enter" })
+    // The avatar's initials, then the name.
+    expect(accountMenu.querySelector(".nk-avatar")?.textContent).toBe("AL")
+    expect(accountMenu.querySelector(".nk-account-name")?.textContent).toBe("alice")
+    fireEvent.click(accountMenu)
     fireEvent.click(await screen.findByRole("menuitem", { name: "Settings" }))
     expect(await screen.findByText("settings destination")).toBeTruthy()
 })

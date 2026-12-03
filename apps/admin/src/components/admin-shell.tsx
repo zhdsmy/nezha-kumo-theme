@@ -1,16 +1,10 @@
 import { ModeToggle } from "@/components/mode-toggle"
 import { Button } from "@/components/ui/button"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuRadioGroup,
-    DropdownMenuRadioItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import UserMenu from "@/components/user-menu"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { interfaceLanguages, resolveInterfaceLanguage } from "@/lib/languages"
+import { DropdownMenu } from "@cloudflare/kumo"
 import { AppShell, BREAKPOINTS, NavSection, ShellLinkProps, getShellScroller } from "@nezha-kumo/ui"
 import {
     ArrowsLeftRightIcon,
@@ -279,8 +273,9 @@ export function AdminActions() {
                 </a>
             </Button>
             <ModeToggle />
+            {/* The theme's menu component, so both top bars draw the same menus. */}
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                <DropdownMenu.Trigger>
                     <Button
                         variant="ghost"
                         size="sm"
@@ -290,19 +285,25 @@ export function AdminActions() {
                         <GlobeIcon size={16} />
                         <span className="nk-action-label">{interfaceLanguages[language]}</span>
                     </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="max-h-[70dvh] overflow-y-auto">
-                    <DropdownMenuRadioGroup
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="end" className="min-w-40">
+                    <DropdownMenu.RadioGroup
                         value={language}
-                        onValueChange={(value) => void i18n.changeLanguage(value)}
+                        onValueChange={(value: string) => void i18n.changeLanguage(value)}
                     >
                         {Object.entries(interfaceLanguages).map(([value, label]) => (
-                            <DropdownMenuRadioItem key={value} value={value}>
+                            <DropdownMenu.RadioItem
+                                key={value}
+                                value={value}
+                                lang={value}
+                                closeOnClick
+                            >
                                 {label}
-                            </DropdownMenuRadioItem>
+                                <DropdownMenu.RadioItemIndicator />
+                            </DropdownMenu.RadioItem>
                         ))}
-                    </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
+                    </DropdownMenu.RadioGroup>
+                </DropdownMenu.Content>
             </DropdownMenu>
             <UserMenu />
         </>

@@ -84,6 +84,10 @@ export async function mockNezha(
             signedIn = true
             return route.fulfill({ json: { success: true } })
         }
+        if (path.endsWith("/logout")) {
+            signedIn = false
+            return route.fulfill({ json: { success: true } })
+        }
         if (fail) return route.fulfill({ status: 503, json: { success: false } })
         if (path.endsWith("/profile"))
             return route.fulfill({

@@ -101,7 +101,7 @@ test.each([
         )
     })
     const trigger = screen.getByRole("button", { name: i18n.t("Language") })
-    fireEvent.keyDown(trigger, { key: "Enter" })
+    fireEvent.click(trigger)
     const current = await screen.findByRole("menuitemradio", { name: label })
     expect(current.getAttribute("aria-checked")).toBe("true")
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(5)
