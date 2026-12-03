@@ -9,30 +9,33 @@ type ParsedIconMarkup = {
     path: string
 }
 
-const simpleIconModules = import.meta.glob("/node_modules/simple-icons/icons/*.svg", {
-    query: "?raw",
-    import: "default",
-})
-
-const iconLoadersBySlug = Object.fromEntries(
-    Object.entries(simpleIconModules).map(([path, loader]) => [
-        path.slice(path.lastIndexOf("/") + 1, -".svg".length),
-        loader as () => Promise<string>,
-    ]),
-)
-
 const iconMarkupCache = new Map<string, IconMarkupState>()
+const iconLoadPromises = new Map<string, Promise<IconMarkupState>>()
 
-function toProviderSlug(provider: string) {
+export function toProviderSlug(provider: string) {
     return provider
         .trim()
         .replace(/[^a-z0-9]+/gi, "")
         .toLowerCase()
 }
 
-function loadProviderIconMarkup(provider: string) {
-    const loader = iconLoadersBySlug[toProviderSlug(provider)]
-    return loader ? loader() : null
+async function loadProviderIconMarkup(providerSlug: string): Promise<string | null> {
+    if (!providerSlug) {
+        return null
+    }
+
+    const response = await fetch(`${import.meta.env.BASE_URL}simple-icons/${providerSlug}.svg`)
+    if (!response.ok) {
+        return null
+    }
+
+    const contentType = response.headers.get("content-type") ?? ""
+    if (contentType.includes("text/html")) {
+        return null
+    }
+
+    const markup = await response.text()
+    return markup.trimStart().startsWith("<svg") ? markup : null
 }
 
 function parseIconMarkup(markup: string): ParsedIconMarkup | null {
@@ -47,18 +50,35 @@ function parseIconMarkup(markup: string): ParsedIconMarkup | null {
     return { title, viewBox, path }
 }
 
-async function loadProviderIcon(provider: string): Promise<IconMarkupState> {
-    const markup = await loadProviderIconMarkup(provider)
-    if (!markup) {
-        return { status: "missing" }
+function loadProviderIcon(providerSlug: string): Promise<IconMarkupState> {
+    if (!providerSlug) {
+        return Promise.resolve({ status: "missing" })
     }
 
-    const parsed = parseIconMarkup(markup)
-    if (!parsed) {
-        return { status: "missing" }
+    const inflight = iconLoadPromises.get(providerSlug)
+    if (inflight) {
+        return inflight
     }
 
-    return { status: "ready", icon: parsed }
+    const request = loadProviderIconMarkup(providerSlug)
+        .then((markup): IconMarkupState => {
+            if (!markup) {
+                return { status: "missing" }
+            }
+
+            const parsed = parseIconMarkup(markup)
+            if (!parsed) {
+                return { status: "missing" }
+            }
+
+            return { status: "ready", icon: parsed }
+        })
+        .finally(() => {
+            iconLoadPromises.delete(providerSlug)
+        })
+
+    iconLoadPromises.set(providerSlug, request)
+    return request
 }
 
 export function OAuthProviderIcon({
@@ -78,7 +98,7 @@ export function OAuthProviderIcon({
         }
 
         let cancelled = false
-        loadProviderIcon(provider)
+        loadProviderIcon(providerSlug)
             .then((result) => {
                 if (cancelled) return
                 iconMarkupCache.set(providerSlug, result)
@@ -94,7 +114,7 @@ export function OAuthProviderIcon({
         return () => {
             cancelled = true
         }
-    }, [provider, providerSlug])
+    }, [providerSlug])
 
     if (!iconState || iconState.status !== "ready") {
         return null

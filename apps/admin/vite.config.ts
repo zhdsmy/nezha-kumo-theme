@@ -1,12 +1,81 @@
 import react from "@vitejs/plugin-react"
-import path from "path"
-import { defineConfig } from "vite"
+import fs from "node:fs"
+import { createRequire } from "node:module"
+import path from "node:path"
+import { type Plugin, defineConfig } from "vite"
 
 const backend = process.env.NEZHA_DEV_BACKEND || "http://127.0.0.1:8008"
+const base = "/dashboard/"
+const require = createRequire(import.meta.url)
+const simpleIconsDir = path.join(path.dirname(require.resolve("simple-icons")), "icons")
+
+function simpleIconsAssets(): Plugin {
+    const routePrefix = `${base}simple-icons/`
+
+    const middleware = (
+        req: { method?: string; url?: string },
+        res: {
+            statusCode: number
+            setHeader: (name: string, value: string) => void
+            end: (chunk?: Buffer | string) => void
+        },
+        next: () => void,
+    ) => {
+        const rawUrl = req.url?.split("?", 1)[0] ?? ""
+        if (!rawUrl.startsWith(routePrefix)) {
+            next()
+            return
+        }
+        if (req.method !== "GET" && req.method !== "HEAD") {
+            res.statusCode = 405
+            res.end()
+            return
+        }
+        const fileName = rawUrl.slice(routePrefix.length)
+        if (!/^[a-z0-9_]+\.svg$/.test(fileName)) {
+            res.statusCode = 404
+            res.setHeader("Content-Type", "text/plain; charset=utf-8")
+            res.end("Not Found")
+            return
+        }
+        const filePath = path.join(simpleIconsDir, fileName)
+        if (!fs.existsSync(filePath)) {
+            res.statusCode = 404
+            res.setHeader("Content-Type", "text/plain; charset=utf-8")
+            res.end("Not Found")
+            return
+        }
+        res.statusCode = 200
+        res.setHeader("Content-Type", "image/svg+xml; charset=utf-8")
+        res.setHeader("Cache-Control", "public, max-age=3600")
+        res.end(req.method === "HEAD" ? undefined : fs.readFileSync(filePath))
+    }
+
+    return {
+        name: "simple-icons-assets",
+        configureServer(server) {
+            server.middlewares.use(middleware)
+        },
+        configurePreviewServer(server) {
+            server.middlewares.use(middleware)
+        },
+        writeBundle(options) {
+            const outDir = options.dir
+                ? path.resolve(options.dir)
+                : path.resolve(import.meta.dirname, "dist")
+            const targetDir = path.join(outDir, "simple-icons")
+            fs.mkdirSync(targetDir, { recursive: true })
+            for (const entry of fs.readdirSync(simpleIconsDir)) {
+                if (!entry.endsWith(".svg")) continue
+                fs.copyFileSync(path.join(simpleIconsDir, entry), path.join(targetDir, entry))
+            }
+        },
+    }
+}
 
 export default defineConfig({
-    base: "/dashboard/",
-    plugins: [react()],
+    base,
+    plugins: [react(), simpleIconsAssets()],
     server: {
         // Bind the dev server to loopback so an in-browser CSRF or LAN
         // scan cannot reach a developer's dashboard token. Override with
@@ -43,86 +112,46 @@ export default defineConfig({
         rollupOptions: {
             output: {
                 manualChunks(id: string) {
-                    if (!id.includes("node_modules")) return
+                    const normalized = id.replaceAll("\\", "/")
+                    const marker = "/node_modules/"
+                    const lastIdx = normalized.lastIndexOf(marker)
+                    if (lastIdx === -1) return
 
-                    // 提取顶级包名，兼容 scoped packages（如 @radix-ui/react-dialog）
-                    const match = id.match(/node_modules\/(@[^/]+\/[^/]+|[^/]+)/)
-                    const pkg = match ? match[1] : null
-                    if (!pkg) return "vendor"
+                    const rest = normalized.slice(lastIdx + marker.length)
+                    const pkg = rest.startsWith("@")
+                        ? rest.split("/", 2).join("/")
+                        : rest.split("/", 1)[0]
+                    if (!pkg) return
 
-                    // 1. 核心框架：React 及其紧密依赖（必须合并，避免运行时错误）
+                    // Core React and router runtime shared by every route, kept as one single-instance cacheable chunk.
                     if (
                         pkg === "react" ||
                         pkg === "react-dom" ||
                         pkg === "scheduler" ||
                         pkg === "react-router" ||
-                        pkg === "react-router-dom" ||
-                        pkg === "history"
+                        pkg === "react-router-dom"
                     ) {
                         return "react"
                     }
 
-                    // 2. UI 相关：Radix UI + shadcn 工具链
-                    if (
-                        pkg.startsWith("@radix-ui/") ||
-                        pkg === "class-variance-authority" ||
-                        pkg === "clsx" ||
-                        pkg === "tailwind-merge"
-                    ) {
-                        return "ui"
-                    }
-
-                    // 3. 表单与校验
+                    // Form state and Zod validation shared across login, i18n error formatting, and admin CRUD dialogs.
                     if (
                         pkg === "react-hook-form" ||
-                        pkg.startsWith("@hookform/") || // 匹配 @hookform/resolvers, @hookform/devtools 等
+                        pkg.startsWith("@hookform/") ||
                         pkg === "zod"
                     ) {
                         return "form"
                     }
 
-                    // 4. 国际化
+                    // Internationalization runtime initialized at startup and used on every page.
                     if (pkg === "i18next" || pkg === "react-i18next") {
                         return "i18n"
                     }
 
-                    // 5. 数据获取
-                    if (pkg === "swr") {
+                    // Client state and SWR fetching runtime shared across auth, settings, and resource pages.
+                    if (pkg === "swr" || pkg === "zustand") {
                         return "data"
                     }
-
-                    // 6. 工具类库（高频、轻量、通用）—— 合并减少请求数
-                    const utilityLibs = [
-                        "lodash-es",
-                        "date-fns",
-                        "dayjs",
-                        "axios",
-                        "nanoid",
-                        "uuid",
-                        "immer",
-                        "lodash",
-                    ]
-                    if (utilityLibs.includes(pkg)) {
-                        return "utils"
-                    }
-
-                    // 7. 大型独立库（如图表、富文本等）单独分包，按需加载
-                    const largeLibs = [
-                        "chart.js",
-                        "recharts",
-                        "echarts",
-                        "quill",
-                        "draft-js",
-                        "monaco-editor",
-                        "@monaco-editor/react",
-                    ]
-                    if (largeLibs.includes(pkg)) {
-                        return `lib-${pkg.replace(/@/g, "").replace(/\//g, "-")}`
-                    }
-
-                    // 8. 其他第三方库：按顶级包名分组，但限制数量（避免太多小 chunk）
-                    // 如果你项目依赖很多，可考虑合并为 "vendor-others"
-                    return "vendor"
                 },
             },
         },

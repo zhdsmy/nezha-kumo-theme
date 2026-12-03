@@ -1,4 +1,4 @@
-import { fm, fmWorker } from "@/lib/utils"
+import { fm, fmWorker } from "@/lib/fm-client"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { toast } from "sonner"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -109,10 +109,7 @@ vi.mock("sonner", () => {
         }),
     }
 })
-vi.mock("@/lib/utils", () => ({
-    copyToClipboard: vi.fn(),
-    errorMessage: (err: unknown, fallback: string) =>
-        err instanceof Error && err.message.trim() ? err.message : fallback,
+vi.mock("@/lib/fm-client", () => ({
     fm: {
         buildUploadHeader: vi.fn(() => new ArrayBuffer(1)),
         readFileAsArrayBuffer: vi.fn(async () => new ArrayBuffer(1)),
@@ -125,6 +122,11 @@ vi.mock("@/lib/utils", () => ({
         },
     },
     fmWorker: new Worker(""),
+}))
+vi.mock("@/lib/utils", () => ({
+    copyToClipboard: vi.fn(),
+    errorMessage: (err: unknown, fallback: string) =>
+        err instanceof Error && err.message.trim() ? err.message : fallback,
     formatPath: (path: string) => path,
 }))
 

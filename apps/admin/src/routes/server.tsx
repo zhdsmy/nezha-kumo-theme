@@ -10,16 +10,22 @@ import { NoteMenu } from "@/components/note-menu"
 import { ServerCard } from "@/components/server"
 import { ServerConfigCard } from "@/components/server-config"
 import { ServerConfigCardBatch } from "@/components/server-config-batch"
-import { TerminalButton } from "@/components/terminal"
+import { TerminalButton } from "@/components/terminal-button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
 import {
     Table,
     TableBody,
@@ -316,8 +322,8 @@ export default function ServerPage() {
             if (members && !members.has(server.id)) return false
             if (!search) return true
             const ip = server.geoip?.ip
-            return [server.name, String(server.id), ip?.ipv4_addr, ip?.ipv6_addr].some(
-                (value) => value?.toLowerCase().includes(search),
+            return [server.name, String(server.id), ip?.ipv4_addr, ip?.ipv6_addr].some((value) =>
+                value?.toLowerCase().includes(search),
             )
         })
     }, [data, group, search])
@@ -401,7 +407,9 @@ export default function ServerPage() {
                             <SelectContent>
                                 <SelectItem value="all">{t("AllGroups")}</SelectItem>
                                 {serverGroups.map(({ group }) => (
-                                    <SelectItem key={group.id} value={String(group.id)}>{group.name}</SelectItem>
+                                    <SelectItem key={group.id} value={String(group.id)}>
+                                        {group.name}
+                                    </SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
@@ -440,20 +448,14 @@ export default function ServerPage() {
                             emptyLabel={search || group ? t("NoMatchingServers") : undefined}
                         />
                         {table.getRowModel().rows.map((row) => (
-                            <TableRow
-                                key={row.id}
-                                data-state={row.getIsSelected() && "selected"}
-                            >
+                            <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                                 {row.getVisibleCells().map((cell) => (
                                     <TableCell
                                         key={cell.id}
                                         data-col={cell.column.id}
                                         className="text-xsm"
                                     >
-                                        {flexRender(
-                                            cell.column.columnDef.cell,
-                                            cell.getContext(),
-                                        )}
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}
                             </TableRow>

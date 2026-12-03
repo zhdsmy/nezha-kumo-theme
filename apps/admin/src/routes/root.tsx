@@ -5,9 +5,20 @@ import useSetting from "@/hooks/useSetting"
 import i18n from "@/lib/i18n"
 import { InjectContext } from "@/lib/inject"
 import { resolveInterfaceLanguage } from "@/lib/languages"
-import { useEffect } from "react"
-import { useLocation } from "react-router-dom"
-import { Outlet } from "react-router-dom"
+import { Loader } from "@cloudflare/kumo"
+import { Suspense, useEffect } from "react"
+import { useTranslation } from "react-i18next"
+import { Outlet, useLocation } from "react-router-dom"
+
+function RouteFallback() {
+    const { t } = useTranslation()
+    return (
+        <div className="flex min-h-48 items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+            <Loader size="sm" aria-label={t("Loading")} />
+            <span>{t("Loading")}...</span>
+        </div>
+    )
+}
 
 export default function Root() {
     const { pathname } = useLocation()
@@ -45,7 +56,9 @@ export default function Root() {
                         <AdminActions />
                     </div>
                     <main className="nk-main">
-                        <Outlet />
+                        <Suspense fallback={null}>
+                            <Outlet />
+                        </Suspense>
                     </main>
                 </div>
             ) : (
@@ -53,7 +66,9 @@ export default function Root() {
                     siteName={settingData.config?.site_name || "Nezha"}
                     version={settingData.version}
                 >
-                    <Outlet />
+                    <Suspense key={pathname} fallback={<RouteFallback />}>
+                        <Outlet />
+                    </Suspense>
                 </AdminShell>
             )}
             <Toaster />

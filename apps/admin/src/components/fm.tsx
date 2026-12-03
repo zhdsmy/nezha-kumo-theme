@@ -1,4 +1,3 @@
-import { createFM } from "@/api/fm"
 import {
     AlertDialog,
     AlertDialogAction,
@@ -17,18 +16,10 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { fm, fmWorker as worker } from "@/lib/fm-client"
 import { virtualizedTableFeatures } from "@/lib/table"
-import { copyToClipboard, errorMessage, fm, formatPath, fmWorker as worker } from "@/lib/utils"
-import {
-    FMEntry,
-    FMIdentifier,
-    FMOpcode,
-    FMWorkerData,
-    FMWorkerOpcode,
-    ModelCreateFMResponse,
-} from "@/types"
-import { BREAKPOINTS } from "@nezha-kumo/ui"
+import { copyToClipboard, errorMessage, formatPath } from "@/lib/utils"
+import { FMEntry, FMIdentifier, FMOpcode, FMWorkerData, FMWorkerOpcode } from "@/types"
 import { ColumnDef } from "@tanstack/react-table"
 import { Row, flexRender } from "@tanstack/react-table"
 import { File, Folder } from "lucide-react"
@@ -40,15 +31,9 @@ import { Button } from "./ui/button"
 import { TableCell, TableRow } from "./ui/table"
 import { Filepath } from "./xui/filepath"
 import { IconButton } from "./xui/icon-button"
-import {
-    Sheet,
-    SheetContent,
-    SheetDescription,
-    SheetHeader,
-    SheetTitle,
-    SheetTrigger,
-} from "./xui/overlayless-sheet"
 import { DataTable } from "./xui/virtulized-data-table"
+
+export { FMCard } from "./fm-card"
 
 interface FMProps {
     wsUrl: string
@@ -459,59 +444,5 @@ export const FMComponent: React.FC<FMProps & JSX.IntrinsicElements["div"]> = ({
             </AlertDialog>
             <DataTable columns={columns} data={fmEntires} rowComponent={tableRowComponent} />
         </div>
-    )
-}
-
-export const FMCard = ({ id }: { id?: string }) => {
-    const { t } = useTranslation()
-    const [open, setOpen] = useState(false)
-    const [fm, setFM] = useState<ModelCreateFMResponse | null>(null)
-    const [init, setInit] = useState(false)
-
-    const isDesktop = useMediaQuery(`(min-width: ${BREAKPOINTS.gutter}px)`)
-
-    const fetchFM = async () => {
-        if (id) {
-            try {
-                setInit(false)
-                const createdFM = await createFM(id)
-                setFM(createdFM)
-            } catch (e) {
-                toast.error(t("Error"), {
-                    description: errorMessage(e, t("Results.UnExpectedError")),
-                })
-                console.error("fetch error", e)
-                return
-            }
-            setInit(true)
-        }
-    }
-
-    return (
-        <Sheet modal={!isDesktop} open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-                <IconButton icon="folder-closed" onClick={fetchFM} />
-            </SheetTrigger>
-            <SheetContent
-                className="overflow-y-auto"
-                style={{ width: isDesktop ? "min(65vw, 60rem)" : "100%", maxWidth: "none" }}
-                onInteractOutside={(event) => {
-                    if (isDesktop) event.preventDefault()
-                }}
-            >
-                <SheetHeader className="pb-4 pr-8 text-left">
-                    <SheetTitle>{t("FileManager")}</SheetTitle>
-                    <SheetDescription />
-                </SheetHeader>
-                {fm?.session_id && init ? (
-                    <FMComponent
-                        className="p-1 space-y-5"
-                        wsUrl={`/api/v1/ws/file/${fm.session_id}`}
-                    />
-                ) : (
-                    <p>{t("Results.TheServerDoesNotOnline")}</p>
-                )}
-            </SheetContent>
-        </Sheet>
     )
 }

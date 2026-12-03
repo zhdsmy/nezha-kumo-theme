@@ -8,32 +8,35 @@ import "./lib/i18n"
 import { AuthProvider } from "./hooks/useAuth"
 import { NotificationProvider } from "./hooks/useNotfication"
 import { ServerProvider } from "./hooks/useServer"
+import { installChunkPreloadErrorHandler, lazyRoute } from "./lib/lazy-route"
 
 import Root from "./routes/root"
 import ErrorPage from "./error-page"
-
 import ProtectedRoute from "./routes/protect"
-import CronPage from "./routes/cron"
-import LoginPage from "./routes/login"
-import ServerPage from "./routes/server"
-import ServicePage from "./routes/service"
-import { TerminalPage } from "./components/terminal"
-import DDNSPage from "./routes/ddns"
-import NATPage from "./routes/nat"
-import NotificationGroupPage from "./routes/notification-group"
-import ServerGroupPage from "./routes/server-group"
-import AlertRulePage from "./routes/alert-rule"
-import NotificationPage from "./routes/notification"
-import OnlineUserPage from "./routes/online-user"
-import ProfilePage from "./routes/profile"
-import SettingsPage from "./routes/settings"
-import TransferPage from "./routes/transfer"
-import UserPage from "./routes/user"
-import WAFPage from "./routes/waf"
-import ApiTokensPage from "./routes/api-tokens"
-import FrontendsPage from "./routes/frontends"
-import MCPOAuthAuthorizePage from "./routes/mcp-oauth-authorize"
-import MCPOAuthManagementPage from "./routes/mcp-oauth-management"
+
+installChunkPreloadErrorHandler()
+
+const CronPage = lazyRoute(() => import("./routes/cron"))
+const LoginPage = lazyRoute(() => import("./routes/login"))
+const ServerPage = lazyRoute(() => import("./routes/server"))
+const ServicePage = lazyRoute(() => import("./routes/service"))
+const TerminalPage = lazyRoute(() => import("./components/terminal"))
+const DDNSPage = lazyRoute(() => import("./routes/ddns"))
+const NATPage = lazyRoute(() => import("./routes/nat"))
+const NotificationGroupPage = lazyRoute(() => import("./routes/notification-group"))
+const ServerGroupPage = lazyRoute(() => import("./routes/server-group"))
+const AlertRulePage = lazyRoute(() => import("./routes/alert-rule"))
+const NotificationPage = lazyRoute(() => import("./routes/notification"))
+const OnlineUserPage = lazyRoute(() => import("./routes/online-user"))
+const ProfilePage = lazyRoute(() => import("./routes/profile"))
+const SettingsPage = lazyRoute(() => import("./routes/settings"))
+const TransferPage = lazyRoute(() => import("./routes/transfer"))
+const UserPage = lazyRoute(() => import("./routes/user"))
+const WAFPage = lazyRoute(() => import("./routes/waf"))
+const ApiTokensPage = lazyRoute(() => import("./routes/api-tokens"))
+const FrontendsPage = lazyRoute(() => import("./routes/frontends"))
+const MCPOAuthAuthorizePage = lazyRoute(() => import("./routes/mcp-oauth-authorize"))
+const MCPOAuthManagementPage = lazyRoute(() => import("./routes/mcp-oauth-management"))
 
 const router = createBrowserRouter([
     {
