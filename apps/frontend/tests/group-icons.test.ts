@@ -211,7 +211,7 @@ describe("nezha adapter groupIcons mapping", () => {
 
         const { nezha } = await import("../src/adapters/nezha")
         const [site, nodes, order] = await Promise.all([
-            nezha.loadSite(false),
+            nezha.loadSite(),
             nezha.loadNodes(),
             nezha.loadGroupOrder(),
         ])
@@ -297,7 +297,7 @@ describe("nezha adapter groupIcons mapping", () => {
         vi.stubGlobal("WebSocket", FakeWebSocket)
 
         const { nezha } = await import("../src/adapters/nezha")
-        const sitePromise = nezha.loadSite(false)
+        const sitePromise = nezha.loadSite()
         const nodesPromise = nezha.loadNodes()
         const orderPromise = nezha.loadGroupOrder()
 

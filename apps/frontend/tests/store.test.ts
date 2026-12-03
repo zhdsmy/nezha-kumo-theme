@@ -35,6 +35,8 @@ vi.mock("@/adapters/nezha", () => ({
             oauth: false,
             passwordLogin: true,
         }),
+        sessionRecordHours: (hours: number, loggedIn: boolean) =>
+            hours > 0 ? (loggedIn ? 720 : hours) : 0,
         loadNodes: async () => {
             fake.loads++
             if (fake.failNextLoad) {
@@ -207,6 +209,46 @@ describe("store: fed and refresh", () => {
         expect(getState().actualCosts).toBeNull()
         fake.loggedIn = false
         fake.failPrivateLoad = false
+    })
+
+    it("starts site, nodes and groupOrder without waiting for session, and resolves recordHours by session", async () => {
+        const { nezha } = await import("@/adapters/nezha")
+        const { refresh, getState } = await import("../src/app/store")
+        let releaseSession!: () => void
+        const sessionGate = new Promise<void>((r) => {
+            releaseSession = r
+        })
+        const started: string[] = []
+        const sSession = vi.spyOn(nezha, "loadSession").mockImplementation(async () => {
+            started.push("session")
+            await sessionGate
+            return { loggedIn: true, username: "admin" }
+        })
+        const sSite = vi.spyOn(nezha, "loadSite").mockImplementation(async () => {
+            started.push("site")
+            return { name: "x", settings: {}, recordHours: 24, oauth: false }
+        })
+        const sNodes = vi.spyOn(nezha, "loadNodes").mockImplementation(async () => {
+            started.push("nodes")
+            return fake.nodes as never
+        })
+        const sGroups = vi.spyOn(nezha, "loadGroupOrder").mockImplementation(async () => {
+            started.push("groups")
+            return fake.groupOrder
+        })
+        try {
+            const p = refresh()
+            expect(started).toEqual(["session", "site", "nodes", "groups"])
+            releaseSession()
+            await p
+            emit()
+            expect(getState().site?.recordHours).toBe(720)
+        } finally {
+            sSession.mockRestore()
+            sSite.mockRestore()
+            sNodes.mockRestore()
+            sGroups.mockRestore()
+        }
     })
 })
 

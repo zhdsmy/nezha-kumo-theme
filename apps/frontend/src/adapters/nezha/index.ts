@@ -1,5 +1,12 @@
 // Adapted from zool-theme/src/adapters/nezha/index.ts (MIT, luoleiorg).
-import { abortError, request, resilientSocket, wsUrl } from "@/core/http"
+import {
+    abortError,
+    discardEarlySocket,
+    isDocumentHidden,
+    request,
+    resilientSocket,
+    wsUrl,
+} from "@/core/http"
 import type {
     ActualCost,
     ConnectionStatus,
@@ -412,6 +419,7 @@ const hub = (() => {
         if (socket) return
         socket = resilientSocket({
             url: () => wsUrl("/api/v1/ws/server"),
+            adoptEarly: true,
             onOpen: () => {
                 last = null
                 publicNotes.clear()
@@ -429,6 +437,10 @@ const hub = (() => {
                         (frame.servers !== undefined && !Array.isArray(frame.servers))
                     )
                         return false
+                    for (const s of frame.servers ?? []) {
+                        if (s.public_note !== undefined)
+                            publicNotes.set(String(s.id), s.public_note)
+                    }
                     last = frame
                     listeners.forEach((l) => l(frame))
                     return true
@@ -441,24 +453,40 @@ const hub = (() => {
 
     return {
         first(timeoutMs: number): Promise<NezhaFrame> {
-            if (last) return Promise.resolve(last)
             ensure()
+            if (last) return Promise.resolve(last)
             return new Promise((resolve, reject) => {
-                const once: Listener = (f) => {
+                let timer: ReturnType<typeof setTimeout> | undefined
+                const cleanup = () => {
                     clearTimeout(timer)
                     listeners.delete(once)
+                    if (typeof document !== "undefined") {
+                        document.removeEventListener("visibilitychange", syncTimer)
+                    }
+                }
+                const once: Listener = (f) => {
+                    cleanup()
                     resolve(f)
                 }
-                // Without a frame the page would sit on its skeleton forever; fail into the retry state.
-                const timer = setTimeout(() => {
-                    listeners.delete(once)
-                    reject(new Error("No data from /api/v1/ws/server"))
-                }, timeoutMs)
+                const syncTimer = () => {
+                    clearTimeout(timer)
+                    if (isDocumentHidden()) return
+                    // Without a frame the page would sit on its skeleton forever; fail into the retry state.
+                    timer = setTimeout(() => {
+                        cleanup()
+                        reject(new Error("No data from /api/v1/ws/server"))
+                    }, timeoutMs)
+                }
                 listeners.add(once)
+                if (typeof document !== "undefined") {
+                    document.addEventListener("visibilitychange", syncTimer)
+                }
+                syncTimer()
             })
         },
         /** A forced refresh: the next first() waits for a new frame instead of replaying the last. */
         reset() {
+            discardEarlySocket()
             socket?.close()
             socket = null
             last = null
@@ -663,7 +691,7 @@ export const nezha = {
     adminUrl: "/dashboard",
     historyRanges: [0, 1, 4, 24, 168, 720],
 
-    async loadSite(loggedIn = false): Promise<SiteInfo> {
+    async loadSite(): Promise<SiteInfo> {
         const res = await request<Common<NezhaSetting>>("/api/v1/setting")
         if (!res.success || !res.data) throw new Error("Nezha settings unavailable")
         const cfg = res?.data?.config ?? {}
@@ -678,12 +706,15 @@ export const nezha = {
             language: cfg.language?.replace("_", "-"),
             settings: readThemeConfig(cfg.custom_code, window.NezhaKumoConfig),
             groupIcons,
-            // Guests may only read one day of TSDB history; signed-in users get the full 30 days.
-            recordHours: res?.data?.tsdb_enabled ? (loggedIn ? 720 : 24) : 0,
+            // Guests may only read one day of TSDB history; sessionRecordHours upgrades signed-in sessions to 30 days.
+            recordHours: res?.data?.tsdb_enabled ? 24 : 0,
             oauth: oauthProviders.length > 0,
             oauthProviders,
         }
     },
+
+    sessionRecordHours: (recordHours: number, loggedIn: boolean) =>
+        recordHours > 0 ? (loggedIn ? 720 : 24) : 0,
 
     async loadNodes() {
         const [frame, groups] = await Promise.all([hub.first(FIRST_FRAME_TIMEOUT_MS), loadGroups()])

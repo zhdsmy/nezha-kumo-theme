@@ -5,7 +5,7 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
-it("caps all requests at four and drains the queue without losing results", async () => {
+it("caps all requests at MAX_REQUESTS and drains the queue without losing results", async () => {
     vi.resetModules()
     const releases: (() => void)[] = []
     let active = 0,
@@ -22,17 +22,18 @@ it("caps all requests at four and drains the queue without losing results", asyn
                 })
             }),
     )
-    const { request } = await import("../src/core/http")
-    const requests = Array.from({ length: 11 }, (_, i) => request(`/test/${i}`))
-    expect(releases).toHaveLength(4)
-    for (let completed = 0; completed < 11;) {
+    const { MAX_REQUESTS, request } = await import("../src/core/http")
+    const total = MAX_REQUESTS * 2 + 3
+    const requests = Array.from({ length: total }, (_, i) => request(`/test/${i}`))
+    expect(releases).toHaveLength(MAX_REQUESTS)
+    for (let completed = 0; completed < total;) {
         const batch = releases.splice(0)
         completed += batch.length
         batch.forEach((release) => release())
-        if (completed < 11) await vi.waitFor(() => expect(releases.length).toBeGreaterThan(0))
+        if (completed < total) await vi.waitFor(() => expect(releases.length).toBeGreaterThan(0))
     }
-    expect(await Promise.all(requests)).toEqual(Array.from({ length: 11 }, () => ({ ok: true })))
-    expect(peak).toBe(4)
+    expect(await Promise.all(requests)).toEqual(Array.from({ length: total }, () => ({ ok: true })))
+    expect(peak).toBe(MAX_REQUESTS)
 })
 
 it("does not poll or start queued requests while hidden, and resumes once visible", async () => {
@@ -153,15 +154,15 @@ it("cancels queued and in-flight requests cleanly, normalizes WebKit canceled fe
                 )
             }),
     )
-    const { request, isCanceledError } = await import("../src/core/http")
-    const slow = Array.from({ length: 4 }, (_, i) =>
+    const { MAX_REQUESTS, request, isCanceledError } = await import("../src/core/http")
+    const slow = Array.from({ length: MAX_REQUESTS }, (_, i) =>
         request(`/slow/${i}`, {}, 10_000).catch((e: unknown) => e),
     )
     const queuedCtrl = new AbortController()
     const queued = request("/queued", { signal: queuedCtrl.signal })
     queuedCtrl.abort()
     await expect(queued).rejects.toMatchObject({ name: "AbortError" })
-    expect(signals).toHaveLength(4)
+    expect(signals).toHaveLength(MAX_REQUESTS)
 
     await vi.advanceTimersByTimeAsync(10_000)
     for (const err of await Promise.all(slow)) {
@@ -170,6 +171,45 @@ it("cancels queued and in-flight requests cleanly, normalizes WebKit canceled fe
 
     const wkErr = await request("/webkit-unload").catch((e: unknown) => e)
     expect(isCanceledError(wkErr)).toBe(true)
+})
+
+it("immediately frees in-flight concurrency slots when a request signal aborts", async () => {
+    vi.resetModules()
+    const started: string[] = []
+    vi.stubGlobal(
+        "fetch",
+        (url: string) =>
+            new Promise<Response>((resolve) => {
+                started.push(url)
+                if (url === "/next") resolve(new Response('{"ready":true}'))
+            }),
+    )
+    const { MAX_REQUESTS, request } = await import("../src/core/http")
+    const homeCtrl = new AbortController()
+    const home = Array.from({ length: MAX_REQUESTS + 4 }, (_, i) =>
+        request(`/home/${i}`, { signal: homeCtrl.signal }).catch(() => "aborted"),
+    )
+    expect(started).toHaveLength(MAX_REQUESTS)
+    homeCtrl.abort()
+    const nodeRes = await request<{ ready: boolean }>("/next")
+    expect(nodeRes).toEqual({ ready: true })
+    expect(started).toEqual([
+        ...Array.from({ length: MAX_REQUESTS }, (_, i) => `/home/${i}`),
+        "/next",
+    ])
+    await Promise.all(home)
+
+    // Derived cache controllers (20 servers * 2 counter series = 40 queued/in-flight requests)
+    started.length = 0
+    const { nezha } = await import("../src/adapters/nezha")
+    const countersCtrl = new AbortController()
+    const counters = Array.from({ length: 20 }, (_, i) =>
+        nezha.loadHistory(String(i + 1), 24, "counters", countersCtrl.signal).catch(() => []),
+    )
+    expect(started).toHaveLength(MAX_REQUESTS)
+    countersCtrl.abort()
+    await Promise.all(counters)
+    expect(started).toHaveLength(MAX_REQUESTS)
 })
 
 it("aborts underlying metric fetch only when all shared cache waiters cancel", async () => {

@@ -202,13 +202,22 @@ let unsubscribe: (() => void) | null = null
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
 
 const load = async () => {
-    const session = await adapter.loadSession()
-    const [site, nodes, groupOrder] = await Promise.all([
-        adapter.loadSite(session.loggedIn),
+    const [[session, actualCosts], rawSite, nodes, groupOrder] = await Promise.all([
+        adapter
+            .loadSession()
+            .then(
+                async (s) =>
+                    [
+                        s,
+                        s.loggedIn ? await adapter.loadActualCosts().catch(() => null) : null,
+                    ] as const,
+            ),
+        adapter.loadSite(),
         adapter.loadNodes(),
         adapter.loadGroupOrder(),
     ])
-    const actualCosts = session.loggedIn ? await adapter.loadActualCosts().catch(() => null) : null
+    const recordHours = adapter.sessionRecordHours(rawSite.recordHours, session.loggedIn)
+    const site = recordHours === rawSite.recordHours ? rawSite : { ...rawSite, recordHours }
     const settings = normalizeSettings(site.settings)
     const resolvedTitle = settings.siteTitle || site.name
     if (resolvedTitle) writeStorage(SITE_TITLE_KEY, resolvedTitle)

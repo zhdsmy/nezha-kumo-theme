@@ -194,3 +194,74 @@ it("accepts the official empty-fleet frame with omitted servers", async () => {
         FakeSocket.frame = frame
     }
 })
+
+it("preserves first-frame public_note when adopting an early socket with multiple buffered frames", async () => {
+    nezha.reset()
+    vi.stubGlobal("fetch", async (url: string) => {
+        return new Response(
+            JSON.stringify(
+                url.includes("server-group")
+                    ? groups
+                    : { success: true, data: { config: {}, tsdb_enabled: true } },
+            ),
+            { status: 200 },
+        )
+    })
+    const earlyWs = {
+        readyState: 1,
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        close() {},
+    } as unknown as WebSocket
+    const now = Date.now()
+    ;(window as Window).__nktEarlyWs = {
+        ws: earlyWs,
+        opened: true,
+        closed: false,
+        error: false,
+        frames: [
+            JSON.stringify({
+                now,
+                servers: [
+                    {
+                        id: 6,
+                        name: "Early Node",
+                        last_active: new Date(now).toISOString(),
+                        public_note: JSON.stringify({
+                            billingDataMod: { amount: "USD 18", cycle: "Month" },
+                        }),
+                        state: { cpu: 10 },
+                    },
+                ],
+            }),
+            JSON.stringify({
+                now: now + 2000,
+                servers: [
+                    {
+                        id: 6,
+                        name: "Early Node",
+                        last_active: new Date(now + 2000).toISOString(),
+                        state: { cpu: 42 },
+                    },
+                ],
+            }),
+        ],
+    }
+    try {
+        const nodes = await nezha.loadNodes()
+        expect(nodes[0].price).toBe(18)
+        const events: LiveEvent[] = []
+        const stop = nezha.subscribe((e) => events.push(e))
+        expect(events[0].snapshots["6"].cpu).toBe(42)
+        expect(events[0].nodes?.[0].price).toBe(18)
+        const site = await nezha.loadSite()
+        expect(nezha.sessionRecordHours(site.recordHours, false)).toBe(24)
+        expect(nezha.sessionRecordHours(site.recordHours, true)).toBe(720)
+        expect(nezha.sessionRecordHours(0, true)).toBe(0)
+        stop()
+    } finally {
+        nezha.reset()
+    }
+})

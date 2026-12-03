@@ -8,11 +8,16 @@ class HttpError extends Error {
     }
 }
 
-// All HTTP work shares one queue; hidden tabs never start queued refreshes.
-const MAX_REQUESTS = 4
+// Multiplex 4 counter pairs (8 series) per wave over HTTP/2 while bounding parse bursts and keeping queued fetches cancelable on navigation.
+export const MAX_REQUESTS = 8
+// Keep brief tab switches instant while stopping 13 KB / 2 s snapshot streams in background tabs.
+export const HIDDEN_CLOSE_MS = 30_000
 let running = 0
 const queue: (() => void)[] = []
-const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden"
+export const isDocumentHidden = () =>
+    typeof document !== "undefined" &&
+    (document.hidden === true || document.visibilityState === "hidden")
+const visible = () => !isDocumentHidden()
 function pump() {
     while (running < MAX_REQUESTS && queue.length && visible()) queue.shift()!()
 }
@@ -50,12 +55,24 @@ export function request<T>(url: string, init: RequestInit = {}, timeoutMs = 15_0
                 return
             }
             running++
+            let released = false
+            const release = (deferPump = false) => {
+                if (released) return
+                released = true
+                ext?.removeEventListener("abort", onInFlightAbort)
+                running--
+                if (deferPump) queueMicrotask(pump)
+                else pump()
+            }
+            const onInFlightAbort = () => {
+                // Defer pumping so sibling abort listeners on a shared parent signal prune queued entries first.
+                release(true)
+                reject(abortError(ext))
+            }
+            ext?.addEventListener("abort", onInFlightAbort, { once: true })
             void fetchRequest<T>(url, init, timeoutMs)
                 .then(resolve, reject)
-                .finally(() => {
-                    running--
-                    pump()
-                })
+                .finally(() => release())
         }
         const onQueueAbort = () => {
             const idx = queue.indexOf(start)
@@ -145,14 +162,47 @@ async function fetchRequest<T>(
     }
 }
 
+// Keep URL construction in sync with the early WebSocket inline script in apps/frontend/index.html.
 export const wsUrl = (path: string) => {
     const { protocol, host } = window.location
     return `${protocol === "https:" ? "wss" : "ws"}://${host}${path}`
 }
 
-/** A WebSocket that reconnects with capped backoff. */
+export function discardEarlySocket() {
+    if (typeof window === "undefined" || !window.__nktEarlyWs) return
+    const early = window.__nktEarlyWs
+    delete window.__nktEarlyWs
+    early.ws.onopen = early.ws.onmessage = early.ws.onerror = early.ws.onclose = null
+    if (!early.closed) {
+        try {
+            early.ws.close()
+        } catch {
+            /* ignore */
+        }
+    }
+}
+
+function takeEarlySocket() {
+    if (typeof window === "undefined" || !window.__nktEarlyWs) return null
+    const early = window.__nktEarlyWs
+    delete window.__nktEarlyWs
+    early.ws.onopen = early.ws.onmessage = early.ws.onerror = early.ws.onclose = null
+    const state = early.ws.readyState
+    if (early.closed || early.error || state === 2 || state === 3) {
+        try {
+            early.ws.close()
+        } catch {
+            /* ignore */
+        }
+        return null
+    }
+    return early
+}
+
+/** A WebSocket that reconnects with capped backoff and suspends after prolonged tab hiding. */
 export function resilientSocket(opts: {
     url: () => string
+    adoptEarly?: boolean
     onOpen?: (ws: WebSocket) => void
     onMessage: (data: string) => boolean | void
     onStatus?: (status: "connecting" | "open" | "closed") => void
@@ -161,43 +211,69 @@ export function resilientSocket(opts: {
 }) {
     let ws: WebSocket | null = null
     let stopped = false
+    let suspended = false
+    let resuming = false
+    let isOpen = false
     let failures = 0
     let idleTimer: ReturnType<typeof setTimeout> | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
+    let hiddenTimer: ReturnType<typeof setTimeout> | undefined
+    let rearmIdle: (() => void) | null = null
 
-    const connect = () => {
-        if (stopped) return
-        opts.onStatus?.("connecting")
+    const connect = (early?: ReturnType<typeof takeEarlySocket>) => {
+        if (stopped || suspended) return
+        if (!resuming) opts.onStatus?.("connecting")
         let socket: WebSocket
-        try {
-            socket = new WebSocket(opts.url())
-        } catch {
-            // e.g. blocked by CSP or mixed content; keep the retry chain alive.
-            failures++
-            timer = setTimeout(connect, Math.min(15_000, 1000 * 2 ** Math.min(failures, 4)))
-            return
+        if (early) {
+            socket = early.ws
+        } else {
+            try {
+                socket = new WebSocket(opts.url())
+            } catch {
+                // e.g. blocked by CSP or mixed content; keep the retry chain alive.
+                if (resuming) {
+                    resuming = false
+                    isOpen = false
+                    opts.onStatus?.("closed")
+                }
+                failures++
+                timer = setTimeout(
+                    () => connect(),
+                    Math.min(15_000, 1000 * 2 ** Math.min(failures, 4)),
+                )
+                return
+            }
         }
         ws = socket
         let opened = false
-        socket.onopen = () => {
+        const handleOpen = () => {
             if (ws !== socket || stopped) return
             opened = true
             opts.onOpen?.(socket)
             armIdleTimeout()
         }
-        socket.onmessage = (e) => {
-            if (ws !== socket || stopped || typeof e.data !== "string") return
-            if (opts.onMessage(e.data) === false) return
+        const handleMessage = (data: string) => {
+            if (ws !== socket || stopped) return
+            if (opts.onMessage(data) === false) return
             failures = 0
+            isOpen = true
+            resuming = false
             opts.onStatus?.("open")
             armIdleTimeout()
+        }
+        socket.onopen = handleOpen
+        socket.onmessage = (e) => {
+            if (typeof e.data === "string") handleMessage(e.data)
         }
         const onClose = () => {
             if (ws !== socket) return
             clearTimeout(idleTimer)
+            rearmIdle = null
             ws = null
+            isOpen = false
+            resuming = false
             opts.onStatus?.("closed")
-            if (stopped) return
+            if (stopped || suspended) return
             // Count drops after a successful open too, so a flapping server backs off.
             failures++
             if (!opened && opts.maxFailures && failures >= opts.maxFailures) {
@@ -205,10 +281,11 @@ export function resilientSocket(opts: {
                 return
             }
             const delay = Math.min(15_000, 1000 * 2 ** Math.min(failures, 4))
-            timer = setTimeout(connect, delay)
+            timer = setTimeout(() => connect(), delay)
         }
         const armIdleTimeout = () => {
             clearTimeout(idleTimer)
+            if (isDocumentHidden()) return
             // Nezha pushes every 2 s; 30 s tolerates 15 missed frames before reconnecting.
             idleTimer = setTimeout(() => {
                 socket.close()
@@ -216,9 +293,72 @@ export function resilientSocket(opts: {
             }, 30_000)
         }
         socket.onclose = onClose
+        rearmIdle = armIdleTimeout
+        if (early && (early.opened || socket.readyState === 1 || early.frames.length > 0)) {
+            handleOpen()
+            for (const frame of early.frames.splice(0)) handleMessage(frame)
+        }
     }
 
-    connect()
+    const armHiddenClose = () => {
+        clearTimeout(hiddenTimer)
+        hiddenTimer = setTimeout(() => {
+            hiddenTimer = undefined
+            if (stopped || !isDocumentHidden()) return
+            suspended = true
+            clearTimeout(timer)
+            timer = undefined
+            clearTimeout(idleTimer)
+            idleTimer = undefined
+            if (ws) {
+                const active = ws
+                ws = null
+                rearmIdle = null
+                active.onopen = active.onmessage = active.onerror = active.onclose = null
+                active.close()
+            }
+        }, HIDDEN_CLOSE_MS)
+    }
+
+    const onVisibilityChange = () => {
+        if (stopped) return
+        if (isDocumentHidden()) {
+            clearTimeout(idleTimer)
+            idleTimer = undefined
+            if (!suspended) armHiddenClose()
+            return
+        }
+        clearTimeout(hiddenTimer)
+        hiddenTimer = undefined
+        if (suspended) {
+            suspended = false
+            failures = 0
+            resuming = isOpen
+            connect()
+        } else if (!ws && timer) {
+            clearTimeout(timer)
+            timer = undefined
+            failures = 0
+            connect()
+        } else if (ws) {
+            rearmIdle?.()
+        }
+    }
+
+    if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", onVisibilityChange)
+    }
+
+    const early = opts.adoptEarly ? takeEarlySocket() : null
+    if (early) {
+        connect(early)
+        if (isDocumentHidden()) armHiddenClose()
+    } else if (isDocumentHidden()) {
+        suspended = true
+    } else {
+        connect()
+    }
+
     return {
         get socket() {
             return ws
@@ -227,6 +367,10 @@ export function resilientSocket(opts: {
             stopped = true
             clearTimeout(timer)
             clearTimeout(idleTimer)
+            clearTimeout(hiddenTimer)
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", onVisibilityChange)
+            }
             ws?.close()
             ws = null
         },

@@ -1,5 +1,6 @@
 import { type Page, expect, test } from "@playwright/test"
 
+import { MAX_REQUESTS } from "../src/core/http"
 import { mockNezha } from "./mock"
 
 declare global {
@@ -303,7 +304,7 @@ test("cold node overview never blocks on metrics and load shows loading while li
     await expect(page.locator(".chart svg")).toHaveCount(7)
 })
 
-test("cold home requests one profile and exactly five series per node with at most four in flight", async ({
+test("cold home requests one profile and exactly five series per node within MAX_REQUESTS in flight", async ({
     page,
 }) => {
     let active = 0,
@@ -329,7 +330,7 @@ test("cold home requests one profile and exactly five series per node with at mo
     await page.goto("/")
     await expect.poll(() => finished).toBe(104)
     expect(profiles).toBe(1)
-    expect(peak).toBeLessThanOrEqual(4)
+    expect(peak).toBeLessThanOrEqual(MAX_REQUESTS)
     // Overview and report history reuse the already-cached 1d speed/transfer/CPU series.
     await page.locator('[data-server="6"] a').click()
     await expect(page.getByText("Public server information")).toBeVisible()

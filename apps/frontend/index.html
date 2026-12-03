@@ -76,6 +76,41 @@
                     .catch(function () {})
             })()
         </script>
+        <script>
+            // Open the live socket before the bundle downloads; src/core/http.ts (wsUrl /
+            // resilientSocket) takes it over and owns reconnection. Keep URL rule in sync with wsUrl.
+            ;(function () {
+                if (
+                    typeof WebSocket === "undefined" ||
+                    document.hidden ||
+                    document.visibilityState === "hidden"
+                )
+                    return
+                try {
+                    var loc = window.location
+                    var ws = new WebSocket(
+                        (loc.protocol === "https:" ? "wss" : "ws") +
+                            "://" +
+                            loc.host +
+                            "/api/v1/ws/server",
+                    )
+                    var entry = { ws: ws, frames: [], opened: false, closed: false, error: false }
+                    ws.onopen = function () {
+                        entry.opened = true
+                    }
+                    ws.onmessage = function (e) {
+                        if (typeof e.data === "string") entry.frames.push(e.data)
+                    }
+                    ws.onerror = function () {
+                        entry.error = true
+                    }
+                    ws.onclose = function () {
+                        entry.closed = true
+                    }
+                    window.__nktEarlyWs = entry
+                } catch (e) {}
+            })()
+        </script>
         <script src="/config.js"></script>
     </head>
     <body>

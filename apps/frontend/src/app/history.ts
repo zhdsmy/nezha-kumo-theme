@@ -29,34 +29,36 @@ export function useDailyCounters(nodes: readonly NodeInfo[]) {
     const midnight = useLocalMidnight()
     const hours = useStore((s) => s.site?.recordHours ?? 0)
     const key = nodes.map((n) => n.id).join(",")
+    const scopeKey = `${key}@${midnight}`
     const [result, setResult] = useState<{ key: string; points: Record<string, HistoryPoint[]> }>({
-        key: "",
+        key: scopeKey,
         points: {},
     })
     useEffect(() => {
-        if (!hours) return
+        if (!hours || !key) return
         const ctrl = new AbortController()
+        const ids = key.split(",").filter(Boolean)
         const stop = pollVisible(async () => {
-            const entries = await Promise.all(
-                key
-                    .split(",")
-                    .filter(Boolean)
-                    .map(
-                        async (id) =>
-                            [
-                                id,
-                                await nezha
-                                    .loadHistory(id, 24, "counters", ctrl.signal)
-                                    .catch(() => []),
-                            ] as const,
-                    ),
+            await Promise.all(
+                ids.map(async (id) => {
+                    const pts = await nezha
+                        .loadHistory(id, 24, "counters", ctrl.signal)
+                        .catch(() => (ctrl.signal.aborted ? null : []))
+                    if (!pts || ctrl.signal.aborted) return
+                    setResult((prev) => ({
+                        key: scopeKey,
+                        points:
+                            prev.key === scopeKey ? { ...prev.points, [id]: pts } : { [id]: pts },
+                    }))
+                }),
             )
-            if (!ctrl.signal.aborted) setResult({ key, points: Object.fromEntries(entries) })
         }, HISTORY_CACHE_MS)
         return () => {
             ctrl.abort()
             stop()
         }
-    }, [key, hours, midnight])
-    return hours && result.key === key ? result.points : null
+    }, [key, hours, midnight, scopeKey])
+    if (!hours) return null
+    if (!key) return {}
+    return result.key === scopeKey ? result.points : null
 }
