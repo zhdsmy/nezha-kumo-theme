@@ -21,10 +21,12 @@ async function openTheme(page: Page, baseURL: string) {
     await page.goto(`${baseURL}/`)
 }
 
-async function openAdmin(page: Page, adminBase: string) {
+async function openAdmin(page: Page, adminBase: string, path = "/dashboard/", signedIn = true) {
     await page.addInitScript(() => localStorage.setItem("language", "zh-CN"))
     await page.route("**/api/v1/**", (route) => {
         const api = new URL(route.request().url()).pathname.slice("/api/v1/".length)
+        if (api === "profile" && !signedIn)
+            return route.fulfill({ json: { success: false, error: "ApiErrorUnauthorized" } })
         const data =
             api === "profile"
                 ? { id: 1, role: 0, username }
@@ -33,7 +35,7 @@ async function openAdmin(page: Page, adminBase: string) {
                   : []
         return route.fulfill({ json: { success: true, data } })
     })
-    await page.goto(`${adminBase}/dashboard/`)
+    await page.goto(adminBase + path)
 }
 
 /** The last three top-bar menus: appearance, language, account. */
@@ -189,6 +191,41 @@ test.describe("theme and admin top-bar menus match", () => {
                             expect.soft(a.heading, "admin menu repeats the name").toBeNull()
                         }
                     }
+                } finally {
+                    await context.close()
+                }
+            })
+
+    // The admin login page has no top bar, only its buttons; they keep the theme's edge.
+    for (const engine of ["chromium", "webkit"])
+        for (const width of [375, 1000])
+            test(`login page ${engine} @${width}`, async ({ baseURL }) => {
+                const context = await browsers[engine].newContext({
+                    viewport: { width, height: 700 },
+                    reducedMotion: "reduce",
+                })
+                try {
+                    const theme = await context.newPage()
+                    const admin = await context.newPage()
+                    await mockNezha(theme)
+                    await theme.goto(`${baseURL}/`)
+                    await openAdmin(admin, adminBase, "/dashboard/login", false)
+                    const edge = (page: Page) =>
+                        page.evaluate(() => {
+                            const buttons = [
+                                ...document.querySelectorAll(".nk-topbar-actions > :is(button, a)"),
+                            ].filter((b) => b.getBoundingClientRect().width > 0)
+                            return Math.round(
+                                window.innerWidth - buttons.at(-1)!.getBoundingClientRect().right,
+                            )
+                        })
+                    await expect(
+                        theme.getByRole("button", { name: "Sign in", exact: true }),
+                    ).toBeVisible()
+                    await expect(admin.getByRole("button", { name: "登录" })).toBeVisible()
+                    expect(await edge(admin), "space right of the last button").toBe(
+                        await edge(theme),
+                    )
                 } finally {
                     await context.close()
                 }
