@@ -1,4 +1,5 @@
 import Login from "@/routes/login"
+import { recallOAuthProvider } from "@nezha-kumo/ui"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { SWRConfig } from "swr"
@@ -21,6 +22,7 @@ vi.mock("@/hooks/useSetting", () => ({
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    sessionStorage.clear()
     getOauth2RedirectURL.mockReset()
 })
 
@@ -53,6 +55,7 @@ test("OAuth sign-in disables the login form until the provider page loads", asyn
 
     fireEvent.click(screen.getByRole("button", { name: /github/i }))
     await waitFor(() => expect(controls().every((c) => c.disabled)).toBe(true))
+    expect(screen.getByText("Going to GitHub…")).toBeTruthy()
     // Kumo draws its loading spinner as role="status".
     expect(
         screen.getByRole("button", { name: /github/i }).querySelector('[role="status"]'),
@@ -60,6 +63,7 @@ test("OAuth sign-in disables the login form until the provider page loads", asyn
 
     await act(async () => resolve({ redirect: "https://github.com/login/oauth/authorize" }))
     expect(assign).toHaveBeenCalledWith("https://github.com/login/oauth/authorize")
+    expect(recallOAuthProvider()).toBe("GitHub")
     expect(controls().every((c) => c.disabled)).toBe(true)
 
     // Back from GitHub restores the page from the bfcache.
@@ -67,6 +71,7 @@ test("OAuth sign-in disables the login form until the provider page loads", asyn
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
     })
     expect(controls().map((c) => c.disabled)).toEqual([false, false, false, false])
+    expect(screen.queryByText("Going to GitHub…")).toBeNull()
 })
 
 test("A failed OAuth redirect request enables the login form again", async () => {
@@ -77,4 +82,6 @@ test("A failed OAuth redirect request enables the login form again", async () =>
     await waitFor(() =>
         expect(controls().map((c) => c.disabled)).toEqual([false, false, false, false]),
     )
+    expect(screen.queryByText("Going to GitHub…")).toBeNull()
+    expect(recallOAuthProvider()).toBeNull()
 })

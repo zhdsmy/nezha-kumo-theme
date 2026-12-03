@@ -2,6 +2,7 @@ import { useErrorToast } from "@/hooks/useSubmitLock"
 import { getProfile, login as loginRequest, logout as logoutRequest } from "@/api/user"
 import { clearMCPOAuthReturn, consumeMCPOAuthReturn } from "@/lib/mcp-oauth-navigation"
 import { AuthContextProps } from "@/types"
+import { forgetOAuthStart, recallOAuthReturn } from "@nezha-kumo/ui"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router-dom"
@@ -102,6 +103,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const loginOauth2 = useCallback(async () => {
         setOauthPending(true)
+        let leaving = false
         try {
             dismissError()
             // Consume the callback before cache isolation can remount Login.
@@ -117,12 +119,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             if (authEpoch.current !== epoch) return
             user.role = normalizeRole(user.role)
             setProfile(user)
+            // A sign-in started in the theme goes back to its page. Replace, so
+            // Back does not return to this callback page.
+            const back = recallOAuthReturn()
+            if (back) {
+                leaving = true
+                window.location.replace(back)
+                return
+            }
             navigate(consumeMCPOAuthReturn())
         } catch (error: any) {
             showError(error.message)
         } finally {
             setLoading(false)
-            setOauthPending(false)
+            // Keep the interstitial up until the theme page loads.
+            if (!leaving) setOauthPending(false)
+            forgetOAuthStart()
         }
     }, [navigate, setProfile, clearSessionData, showError, dismissError])
 

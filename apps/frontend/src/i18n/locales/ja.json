@@ -161,6 +161,8 @@
         "submit": "ログイン",
         "submitting": "ログイン中…",
         "oauth": "{{provider}} で続行",
+        "oauthRedirecting": "{{provider}} に移動しています…",
+        "oauthRedirectingHint": "{{provider}} で承認すると、自動的に戻ってログインします。",
         "invalid": "ユーザー名またはパスワードが正しくありません。",
         "network": "サーバーに接続できません。もう一度お試しください。",
         "wafHint": "ログインに繰り返し失敗すると、IP が一時的にブロックされることがあります。",

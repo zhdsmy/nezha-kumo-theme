@@ -121,6 +121,47 @@ test("loginOauth2() clears loading even while the initial profile probe is still
     expect(captured.auth!.loading).toBe(false)
 })
 
+test.each([
+    ["/server/6?tab=1#load", "/server/6?tab=1#load"],
+    ["//evil.example/", null],
+    ["/\\evil.example/", null],
+])("loginOauth2() started in the theme at %s returns there", async (returnTo, expected) => {
+    const { AuthProvider, useAuth } = await import("@/hooks/useAuth")
+    const { recallOAuthProvider, rememberOAuthStart } = await import("@nezha-kumo/ui")
+    rememberOAuthStart("GitHub", returnTo)
+    const replace = vi.fn()
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, replace })
+
+    const captured: { auth?: ReturnType<typeof useAuth> } = {}
+    function Capture() {
+        captured.auth = useAuth()
+        return null
+    }
+    await act(async () => {
+        render(
+            <AuthProvider>
+                <Capture />
+            </AuthProvider>,
+        )
+    })
+    await act(async () => {
+        await captured.auth!.loginOauth2()
+    })
+
+    if (expected) {
+        expect(replace).toHaveBeenCalledWith(expected)
+        expect(navigate).not.toHaveBeenCalled()
+        // The interstitial stays until the theme page replaces this one.
+        expect(captured.auth!.oauthPending).toBe(true)
+    } else {
+        expect(replace).not.toHaveBeenCalled()
+        expect(navigate).toHaveBeenCalledWith("/dashboard")
+        expect(captured.auth!.oauthPending).toBe(false)
+    }
+    expect(recallOAuthProvider()).toBeNull()
+    vi.restoreAllMocks()
+})
+
 test("logout() clears loading even while the initial profile probe is still pending", async () => {
     const { AuthProvider, useAuth } = await import("@/hooks/useAuth")
 

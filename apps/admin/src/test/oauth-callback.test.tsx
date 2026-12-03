@@ -5,6 +5,7 @@ import { rememberMCPOAuthReturn } from "@/lib/mcp-oauth-navigation"
 import Login from "@/routes/login"
 import ProtectedRoute from "@/routes/protect"
 import Root from "@/routes/root"
+import { recallOAuthProvider, rememberOAuthStart } from "@nezha-kumo/ui"
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { RouterProvider, createBrowserRouter } from "react-router-dom"
 import { toast } from "sonner"
@@ -53,6 +54,7 @@ test.each(["success", "failure"])(
         window.history.replaceState({}, "", "/dashboard/login?oauth2=true")
         const target = "/dashboard/mcp/authorize?client_id=test&state=keep%2Bstate"
         rememberMCPOAuthReturn(target)
+        rememberOAuthStart("GitHub")
         const router = createBrowserRouter([
             {
                 path: "/dashboard",
@@ -79,6 +81,8 @@ test.each(["success", "failure"])(
         expect(useServerStore.getState().server).toBeUndefined()
         await screen.findByRole("button", { name: /github/i })
         expectLoginForm(true)
+        // The interstitial covers the form and names the provider the sign-in started with.
+        expect(screen.getByText("Logging in with GitHub…")).toBeTruthy()
         await act(async () => {
             if (outcome === "success") requests[1].resolve({ id: 2, role: 1 })
             else requests[1].reject(new Error("MOCK_PROFILE_DENIED"))
@@ -95,6 +99,8 @@ test.each(["success", "failure"])(
             expectLoginForm(false)
         }
         expect(requests).toHaveLength(2)
+        expect(screen.queryByText("Logging in with GitHub…")).toBeNull()
+        expect(recallOAuthProvider()).toBeNull()
         router.dispose()
     },
 )

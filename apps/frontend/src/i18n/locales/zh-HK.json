@@ -161,6 +161,8 @@
         "submit": "登入",
         "submitting": "正在登入…",
         "oauth": "使用 {{provider}} 登入",
+        "oauthRedirecting": "正在前往 {{provider}}…",
+        "oauthRedirectingHint": "在 {{provider}} 授權後，會自動返回並登入。",
         "invalid": "用戶名稱或密碼不正確。",
         "network": "無法連接伺服器，請再試。",
         "wafHint": "如多次登入失敗，你的 IP 可能會被暫時封鎖。",

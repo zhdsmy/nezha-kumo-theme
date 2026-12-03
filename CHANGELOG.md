@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- OAuth sign-in now shows its own page. From the click on "Continue with GitHub" in the theme's sign-in dialog until GitHub's page loads, a full-window page with a spinner says where you are going, instead of leaving the dialog editable. If the request fails, the dialog comes back with the error. Back from GitHub, the theme page returns as it was. In the admin, the same page covers the login form while the dashboard checks GitHub's answer, and it names the provider you picked in the theme.
+- A GitHub sign-in started in the theme now ends on the theme page it started from, signed in, instead of in the admin. Back does not return to the admin's callback page. A sign-in started on the admin login page still ends in the admin.
+
 ## [1.0.3] - 2026-12-03
 
 - Admin: While an OAuth sign-in is in progress, from the click on the provider button until the provider's page loads, and again while the dashboard checks the provider's answer, the login page disables the username and password fields, Log in and the provider buttons, and shows a spinner on the provider button.

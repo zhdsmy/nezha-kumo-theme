@@ -17,6 +17,7 @@ import useSetting from "@/hooks/useSetting"
 import { useSubmitLock } from "@/hooks/useSubmitLock"
 import i18n from "@/lib/i18n"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { OAuthInterstitial, recallOAuthProvider, rememberOAuthStart } from "@nezha-kumo/ui"
 import { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
@@ -43,6 +44,8 @@ function Login() {
         () => !!new URLSearchParams(window.location.search).get("oauth2"),
     )
     const oauthBusy = callback || oauthPending || redirecting !== null
+    // Read on each mount: the callback remounts Login before it finishes.
+    const [callbackProvider] = useState(() => recallOAuthProvider() ?? "OAuth")
 
     useEffect(() => {
         const oauth2 = new URLSearchParams(window.location.search).get("oauth2")
@@ -79,6 +82,7 @@ function Login() {
         setRedirecting(provider)
         try {
             const redirectUrl = await getOauth2RedirectURL(provider, Oauth2RequestType.LOGIN)
+            rememberOAuthStart(provider)
             window.location.assign(redirectUrl.redirect!)
         } catch (error: any) {
             setRedirecting(null)
@@ -90,6 +94,18 @@ function Login() {
 
     return (
         <div className="mx-auto my-12 w-[calc(100%-2rem)] max-w-sm rounded-xl border bg-card p-6 shadow-xs">
+            {oauthBusy &&
+                (redirecting ? (
+                    <OAuthInterstitial
+                        title={t("OAuthLogin.Redirecting", { provider: redirecting })}
+                        description={t("OAuthLogin.RedirectingHint", { provider: redirecting })}
+                    />
+                ) : (
+                    <OAuthInterstitial
+                        title={t("OAuthLogin.Callback", { provider: callbackProvider })}
+                        description={t("OAuthLogin.CallbackHint", { provider: callbackProvider })}
+                    />
+                ))}
             <div className="mb-6 space-y-2">
                 <h1 className="text-xl leading-6 font-semibold">{t("Login")}</h1>
                 <p

@@ -639,5 +639,11 @@
     },
     "NoteEditor": {
         "RawReason": "此备注不是 JSON 对象。请使用原始文本模式保留其内容。"
+    },
+    "OAuthLogin": {
+        "Redirecting": "正在前往 {{provider}}…",
+        "RedirectingHint": "在 {{provider}} 授权后，会自动返回并登录。",
+        "Callback": "正在通过 {{provider}} 登录…",
+        "CallbackHint": "正在确认 {{provider}} 返回的结果。"
     }
 }

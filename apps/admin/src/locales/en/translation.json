@@ -639,5 +639,11 @@
     },
     "NoteEditor": {
         "RawReason": "This note is not a JSON object. Edit it as raw text to preserve its content."
+    },
+    "OAuthLogin": {
+        "Redirecting": "Going to {{provider}}…",
+        "RedirectingHint": "After you approve on {{provider}}, you come back logged in.",
+        "Callback": "Logging in with {{provider}}…",
+        "CallbackHint": "Checking the answer from {{provider}}."
     }
 }

@@ -639,5 +639,11 @@
     },
     "NoteEditor": {
         "RawReason": "此備註不是 JSON 物件。請使用原始文字模式保留其內容。"
+    },
+    "OAuthLogin": {
+        "Redirecting": "正在前往 {{provider}}…",
+        "RedirectingHint": "在 {{provider}} 授權後，會自動返回並登入。",
+        "Callback": "正在透過 {{provider}} 登入…",
+        "CallbackHint": "正在確認 {{provider}} 傳回的結果。"
     }
 }

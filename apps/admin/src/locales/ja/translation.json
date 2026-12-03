@@ -639,5 +639,11 @@
     },
     "NoteEditor": {
         "RawReason": "このメモは JSON オブジェクトではありません。内容を保持するには原文モードを使ってください。"
+    },
+    "OAuthLogin": {
+        "Redirecting": "{{provider}} に移動しています…",
+        "RedirectingHint": "{{provider}} で承認すると、自動的に戻ってログインします。",
+        "Callback": "{{provider}} でログインしています…",
+        "CallbackHint": "{{provider}} からの応答を確認しています。"
     }
 }

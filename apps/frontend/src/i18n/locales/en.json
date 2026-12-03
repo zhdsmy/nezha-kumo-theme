@@ -172,6 +172,8 @@
         "submit": "Sign in",
         "submitting": "Signing in…",
         "oauth": "Continue with {{provider}}",
+        "oauthRedirecting": "Going to {{provider}}…",
+        "oauthRedirectingHint": "After you approve on {{provider}}, you come back signed in.",
         "invalid": "The username or password is incorrect.",
         "network": "Could not reach the server. Try again.",
         "wafHint": "Repeated failed attempts may temporarily block your IP.",

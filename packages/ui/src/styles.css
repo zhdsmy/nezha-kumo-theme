@@ -417,6 +417,31 @@ body {
 .nk-skip-link:focus {
     transform: translateY(0);
 }
+/* Above the shell and dialogs; toasts stay on top. */
+.nk-oauth {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+    text-align: center;
+}
+.nk-oauth-title {
+    margin: 20px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-color-kumo-strong);
+}
+.nk-oauth-description {
+    max-width: 320px;
+    margin: 8px 0 0;
+    color: var(--text-color-kumo-subtle);
+}
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

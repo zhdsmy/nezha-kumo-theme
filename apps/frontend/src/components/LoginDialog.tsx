@@ -1,7 +1,8 @@
 import { adapter, refresh, useStore } from "@/app/store"
 import { Banner, Button, Dialog, Input, Loader } from "@cloudflare/kumo"
+import { OAuthInterstitial, rememberOAuthStart } from "@nezha-kumo/ui"
 import { XIcon } from "@phosphor-icons/react"
-import { type FormEvent, useState } from "react"
+import { type FormEvent, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useScrollMore } from "./ui"
@@ -12,13 +13,21 @@ export interface LoginDialogProps {
 }
 
 // Login behavior adapted from zool-theme/src/components/LoginDialog.tsx (MIT, luoleiorg).
-function LoginForm({ close }: { close: () => void }) {
+function LoginForm({
+    close,
+    oauth,
+    oauthFailed,
+}: {
+    close: () => void
+    oauth: (provider: string) => void
+    oauthFailed: boolean
+}) {
     const { t } = useTranslation()
     const site = useStore((s) => s.site)
     const [username, setUsername] = useState("")
     const [password, setPassword] = useState("")
     const [busy, setBusy] = useState(false)
-    const [message, setMessage] = useState("")
+    const [message, setMessage] = useState(() => (oauthFailed ? t("auth.network") : ""))
     const submit = async (e: FormEvent) => {
         e.preventDefault()
         if (busy) return
@@ -30,20 +39,6 @@ function LoginForm({ close }: { close: () => void }) {
             close()
         } else setMessage(t(`auth.${result.reason}`))
         setBusy(false)
-    }
-    const oauth = async (provider: string) => {
-        if (busy || !site) return
-        setBusy(true)
-        setMessage("")
-        try {
-            const url = await adapter.oauthUrl(site, provider)
-            if (!url) throw new Error("Unavailable")
-            window.location.assign(url)
-        } catch {
-            setMessage(t("auth.network"))
-        } finally {
-            setBusy(false)
-        }
     }
     return (
         <>
@@ -81,7 +76,7 @@ function LoginForm({ close }: { close: () => void }) {
             {site?.oauth && (
                 <div className="oauth-actions">
                     {site.oauthProviders?.map((p) => (
-                        <Button key={p} disabled={busy} onClick={() => void oauth(p)}>
+                        <Button key={p} disabled={busy} onClick={() => oauth(p)}>
                             {t("auth.oauth", { provider: p })}
                         </Button>
                     ))}
@@ -99,9 +94,50 @@ function LoginForm({ close }: { close: () => void }) {
 
 export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     const { t } = useTranslation()
+    const site = useStore((s) => s.site)
     const scrollRef = useScrollMore<HTMLDivElement>(open)
+    // The provider whose sign-in page is loading. Stays set until the page unloads.
+    const [redirecting, setRedirecting] = useState<string | null>(null)
+    const [oauthFailed, setOauthFailed] = useState(false)
+    const oauth = async (provider: string) => {
+        if (redirecting || !site) return
+        setRedirecting(provider)
+        setOauthFailed(false)
+        onOpenChange(false)
+        try {
+            const url = await adapter.oauthUrl(site, provider)
+            if (!url) throw new Error("Unavailable")
+            // Nezha ends the sign-in in the admin; it sends the user back here.
+            const { pathname, search, hash } = window.location
+            rememberOAuthStart(provider, pathname + search + hash)
+            window.location.assign(url)
+        } catch {
+            setRedirecting(null)
+            setOauthFailed(true)
+            onOpenChange(true)
+        }
+    }
+    // Back from the provider's page can restore this page from the bfcache.
+    useEffect(() => {
+        const reset = (e: PageTransitionEvent) => e.persisted && setRedirecting(null)
+        window.addEventListener("pageshow", reset)
+        return () => window.removeEventListener("pageshow", reset)
+    }, [])
+    if (redirecting)
+        return (
+            <OAuthInterstitial
+                title={t("auth.oauthRedirecting", { provider: redirecting })}
+                description={t("auth.oauthRedirectingHint", { provider: redirecting })}
+            />
+        )
     return (
-        <Dialog.Root open={open} onOpenChange={onOpenChange}>
+        <Dialog.Root
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) setOauthFailed(false)
+                onOpenChange(next)
+            }}
+        >
             <Dialog className="login-dialog p-0">
                 <Dialog.Close
                     render={(props) => (
@@ -119,7 +155,11 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
                 />
                 {open && (
                     <div ref={scrollRef} className="login-scroll">
-                        <LoginForm close={() => onOpenChange(false)} />
+                        <LoginForm
+                            close={() => onOpenChange(false)}
+                            oauth={(p) => void oauth(p)}
+                            oauthFailed={oauthFailed}
+                        />
                     </div>
                 )}
             </Dialog>
