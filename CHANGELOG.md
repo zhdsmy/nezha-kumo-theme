@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.5] - 2026-12-03
 
 - Signed in, the theme's last top-bar button is now your account: the admin's colored avatar with your initials, then your name. Its menu has Dashboard and Sign out. Sign out ends the session on the server (Nezha v2.8.4 has the endpoint), and the page then shows you signed out.
 - The admin's account button also shows your name after the avatar, so the menu no longer repeats it. The admin's Theme, Language and account menus now use the theme's menu component, so both top bars open the same menus: same width, row height, text size, padding, check mark and Phosphor icons.
