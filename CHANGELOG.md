@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.6] - 2026-12-04
+
+- Admin: below 768 px the login page's top buttons now sit 12 px from the right edge, like the theme's top bar, instead of 16 px, so their menus open in the same place as the theme's.
+
 ## [1.0.5] - 2026-12-03
 
 - Signed in, the theme's last top-bar button is now your account: the admin's colored avatar with your initials, then your name. Its menu has Dashboard and Sign out. Sign out ends the session on the server (Nezha v2.8.4 has the endpoint), and the page then shows you signed out.
