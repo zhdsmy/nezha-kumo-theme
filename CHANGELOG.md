@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.7] - 2026-12-04
+
+- The admin downloads much less before it shows anything. The login page used to load 2.7 MB of compressed JavaScript, most of it the icons of every sign-in provider Simple Icons knows; it now loads 342 KB, plus one small icon for each provider you configured. Each admin page, the web terminal included, downloads its code the first time you open it. If an update removes a page's code while the admin is open, the page reloads once instead of breaking.
+- The theme's home page shows the servers sooner. It asks for the session, the settings, the groups and the live data at the same time, and it opens the live connection before its script has finished downloading. Today's traffic adds each server as its counters arrive instead of waiting for all of them.
+- A theme tab that stays hidden for 30 seconds closes its live connection, and opens it again as soon as you come back; the charts fill the gap from history.
+
 ## [1.0.6] - 2026-12-04
 
 - Admin: below 768 px the login page's top buttons now sit 12 px from the right edge, like the theme's top bar, instead of 16 px, so their menus open in the same place as the theme's.
