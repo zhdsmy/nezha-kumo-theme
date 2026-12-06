@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest"
 
 import {
     CULL_Z,
+    HALO_SPREAD_PX,
     LIGHT_BUCKETS,
+    MAX_MARKER_RADIUS_PX,
     MIN_MARKER_GAP_PX,
+    PULSE_SPREAD_PX,
     REGION_COORDS,
     type RegionMarkerInput,
+    clampLat,
     clusterMarkers,
+    clusterPreparedMarkers,
     computeSphereMetrics,
     dotLightBucket,
     getLandDots,
@@ -15,7 +20,9 @@ import {
     markerRadius,
     nextRegionOnClusterClick,
     prepareCamera,
+    prepareMarkers,
     projectLatLon,
+    resolveCameraTarget,
     shortestLonDelta,
     stepCriticallyDamped,
     stepLongitudeSpring,
@@ -133,10 +140,22 @@ describe("globe rotation, projection, and back-face culling", () => {
 })
 
 describe("marker clustering and click cycle rules", () => {
-    it("merges close markers (HK + MO) and keeps mock fleet markers non-overlapping at 375px across rotations", () => {
-        const { cx, cy, radius } = computeSphereMetrics(343, 264)
+    it("merges close markers (HK + MO), prevents halo/pulse clipping, and keeps mock fleet markers non-overlapping at 375px", () => {
+        const { cx, cy, radius } = computeSphereMetrics(343, 274)
         expect(radius * 2).toBeGreaterThanOrEqual(240)
         expect(radius * 2).toBeLessThanOrEqual(300)
+        // Neither outer atmospheric halo nor extreme limb marker pulse ring clips at card edges
+        expect(radius + HALO_SPREAD_PX).toBeLessThanOrEqual(cy)
+        expect(radius + MAX_MARKER_RADIUS_PX + PULSE_SPREAD_PX).toBeLessThanOrEqual(cy)
+
+        expect(clampLat(85)).toBe(65)
+        expect(clampLat(-80, 45)).toBe(-45)
+        expect(resolveCameraTarget("HK", { lat: 0, lon: 0 })).toEqual({
+            lat: REGION_COORDS.HK[0],
+            lon: REGION_COORDS.HK[1],
+        })
+        expect(resolveCameraTarget("ZZ", { lat: 12, lon: 34 })).toEqual({ lat: 12, lon: 34 })
+        expect(resolveCameraTarget(null, { lat: 12, lon: 34 })).toEqual({ lat: 12, lon: 34 })
 
         // Mock fleet regions (CN 6, HK 6, US 5, BR 1, JP 1) + nearby MO 2 & TW 2
         const inputs: RegionMarkerInput[] = [
@@ -155,9 +174,13 @@ describe("marker clustering and click cycle rules", () => {
             lon: REGION_COORDS[code as string][1],
         }))
 
+        const prepared = prepareMarkers(inputs)
         for (let lon = -180; lon < 180; lon += 15) {
             const cam = prepareCamera(weightedCameraCenter(inputs).lat, lon)
-            const clusters = clusterMarkers(inputs, cam, cx, cy, radius, "MO")
+            const clusters = clusterPreparedMarkers(prepared, cam, cx, cy, radius, "MO")
+            for (let i = 1; i < clusters.length; i++) {
+                expect(clusters[i].z).toBeGreaterThanOrEqual(clusters[i - 1].z)
+            }
             for (let i = 0; i < clusters.length; i++) {
                 for (let j = i + 1; j < clusters.length; j++) {
                     const dist = Math.hypot(

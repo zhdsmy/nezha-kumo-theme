@@ -14,6 +14,7 @@ import { mockNezha } from "./mock"
 declare global {
     interface Window {
         __nktRafCount?: number
+        __nktHomeRenders?: number
     }
 }
 
@@ -143,15 +144,16 @@ test.describe("overview dot-matrix globe", () => {
         await expect(globeCard).toHaveAttribute("data-interactive", "true")
         await expect(canvas).toHaveAttribute(
             "aria-label",
-            /China.*6.*Hong Kong.*6.*United States 5.*Brazil 1.*Japan 1/,
+            /China.*6\/6 online.*Hong Kong.*5\/6 online.*United States 5\/5 online.*Brazil 1\/1 online.*Japan 1\/1 online/,
         )
 
         const regionTabs = page.locator(".region-tabs")
 
-        // 1. Clicking region tab updates URL and syncs globe data-selected-region
+        // 1. Clicking region tab updates URL, syncs globe data-selected-region and aria-label Selected
         await regionTabs.getByRole("tab", { name: /HK/ }).click()
         await expect(page).toHaveURL(/\/\?region=HK$/)
         await expect(globeCard).toHaveAttribute("data-selected-region", "HK")
+        await expect(canvas).toHaveAttribute("aria-label", /Selected: Hong Kong/)
         await expect(page.locator("[data-server]")).toHaveCount(6)
 
         // 2. Clicking the selected HK marker (centered under reduced motion) toggles back to All
@@ -182,6 +184,8 @@ test.describe("overview dot-matrix globe", () => {
         await canvas.click({ position: cnAllPos })
         await expect(page).toHaveURL(/\/\?region=CN$/)
         await expect(globeCard).toHaveAttribute("data-selected-region", "CN")
+        // Stale tooltip hides when selection changes and camera jumps to CN
+        await expect(tooltip).toHaveCount(0)
         await expect(page.locator("[data-server]")).toHaveCount(6)
         await expect(regionTabs.getByRole("tab", { name: /CN/ })).toHaveAttribute(
             "aria-selected",
@@ -417,7 +421,7 @@ test.describe("overview dot-matrix globe", () => {
             await expect(motionPage.locator(".globe-canvas")).toBeVisible()
 
             const startCount = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
-            await motionPage.waitForTimeout(350)
+            await motionPage.waitForTimeout(450)
             const spinningCount = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
             expect(spinningCount - startCount).toBeGreaterThan(5)
 
@@ -463,5 +467,174 @@ test.describe("overview dot-matrix globe", () => {
         } finally {
             await motionCtx.close()
         }
+    })
+
+    test("isolates GlobeCard chunk failure so tiles, region tabs, and all 20 servers keep working", async ({
+        page,
+    }) => {
+        await mockNezha(page)
+        await page.addInitScript(() => localStorage.setItem("nkt:language", "en"))
+        await page.route(/GlobeCard/, (route) => route.abort("failed"))
+
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.goto("/")
+
+        await expect(page.locator("[data-server]")).toHaveCount(20)
+        await expect(page.locator(".metric-tile")).toHaveCount(4)
+        await expect(page.locator(".globe-card")).toHaveCount(0)
+
+        const regionTabs = page.locator(".region-tabs")
+        await expect(regionTabs).toBeVisible()
+        await regionTabs.getByRole("tab", { name: /HK/ }).click()
+        await expect(page).toHaveURL(/\/\?region=HK$/)
+        await expect(page.locator("[data-server]")).toHaveCount(6)
+    })
+
+    test("keeps dragged camera across live frames, refreshes live tooltip counts, ignores swallowed pointerup, and avoids HomePage renders on tab hover", async ({
+        page,
+    }) => {
+        await page.addInitScript(() => {
+            localStorage.setItem("nkt:language", "en")
+            window.__nktHomeRenders = 0
+        })
+        await page.route("**/src/pages/HomePage.tsx*", async (route) => {
+            const response = await route.fetch()
+            let body = await response.text()
+            body = body.replace(
+                /(export function HomePage\(\)\s*\{)/,
+                "$1 window.__nktHomeRenders = (window.__nktHomeRenders || 0) + 1;",
+            )
+            await route.fulfill({ response, body })
+        })
+
+        await mockNezha(page)
+        let pushServers: ((cnOnlineCount: number) => void) | null = null
+        await page.routeWebSocket("**/api/v1/ws/server", (ws) => {
+            pushServers = (cnOnlineCount: number) => {
+                const now = Date.now()
+                const servers = structuredClone(frameFixture.servers)
+                let cnSeen = 0
+                servers.forEach((s) => {
+                    const isCn =
+                        (s.country_code ?? "").toLowerCase() === "cn" || s.name.startsWith("🇨🇳")
+                    const online = !isCn || cnSeen++ < cnOnlineCount
+                    s.last_active = new Date(online ? now : now - 600_000).toISOString()
+                })
+                ws.send(JSON.stringify({ now, servers }))
+            }
+            pushServers(6)
+        })
+
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.goto("/")
+        const globeCard = page.locator(".globe-card")
+        const canvas = globeCard.locator("canvas.globe-canvas")
+        await expect(canvas).toBeVisible()
+        await expect(page.locator("[data-server]")).toHaveCount(20)
+        // Wait for startup daily traffic & live seed fetches to settle before counting renders
+        await expect(page.locator(".metric-tile").nth(2).locator(".tile-sub")).toHaveText(
+            "Since local midnight",
+        )
+        await page.waitForTimeout(250)
+
+        // 1. Hovering region tabs triggers 0 HomePage re-renders
+        const rendersBeforeHover = await page.evaluate(() => window.__nktHomeRenders ?? 0)
+        expect(rendersBeforeHover).toBeGreaterThan(0)
+        const tabs = page.locator(".region-tabs").getByRole("tab")
+        await tabs.nth(1).locator(".region-tab-inner").hover()
+        await tabs.nth(2).locator(".region-tab-inner").hover()
+        await tabs.nth(3).locator(".region-tab-inner").hover()
+        await page.mouse.move(10, 10)
+        const rendersAfterHover = await page.evaluate(() => window.__nktHomeRenders ?? 0)
+        expect(rendersAfterHover).toBe(rendersBeforeHover)
+
+        // 2. Live WebSocket update refreshes open tooltip's online/total count in place
+        const box = (await canvas.boundingBox())!
+        const allRegions: [string, number][] = [
+            ["CN", 6],
+            ["HK", 6],
+            ["US", 5],
+            ["BR", 1],
+            ["JP", 1],
+        ]
+        const cnInitialPos = markerPointOnCanvas(allRegions, box.width, box.height, null, "CN")
+        await canvas.hover({ position: cnInitialPos })
+        const tooltip = globeCard.locator(".globe-tooltip")
+        await expect(tooltip).toContainText("6/6")
+        pushServers!(4)
+        await expect(tooltip).toContainText("4/6")
+        await expect(canvas).toHaveAttribute("aria-label", /China.*4\/6 online/)
+        await page.mouse.move(10, 10)
+        await expect(tooltip).toHaveCount(0)
+
+        // 3. Swallowed pointerup (pointerdown with no pointerup, followed by buttons===0 hover) never drags
+        await canvas.evaluate((el) => {
+            const r = el.getBoundingClientRect()
+            el.dispatchEvent(
+                new PointerEvent("pointerdown", {
+                    bubbles: true,
+                    pointerId: 41,
+                    pointerType: "mouse",
+                    button: 0,
+                    buttons: 1,
+                    clientX: r.left + r.width / 2,
+                    clientY: r.top + r.height / 2,
+                }),
+            )
+            el.dispatchEvent(
+                new PointerEvent("pointermove", {
+                    bubbles: true,
+                    pointerId: 41,
+                    pointerType: "mouse",
+                    button: 0,
+                    buttons: 0,
+                    clientX: r.left + r.width / 2 + 80,
+                    clientY: r.top + r.height / 2,
+                }),
+            )
+        })
+        await expect(canvas).not.toHaveCSS("cursor", "grabbing")
+        // CN marker is still at its un-dragged initial position
+        await canvas.hover({ position: cnInitialPos })
+        await expect(tooltip).toContainText("4/6")
+        await page.mouse.move(10, 10)
+
+        // 4. Dragging in All view under reduced motion stays put when live WebSocket frames arrive
+        const startClientX = box.x + box.width / 2
+        const startClientY = box.y + box.height / 2
+        await page.mouse.move(startClientX, startClientY)
+        await page.mouse.down()
+        await page.mouse.move(startClientX + 70, startClientY, { steps: 6 })
+        await page.mouse.up()
+
+        // Push another live frame (CN online 4 -> 5); camera must NOT snap back to initial position
+        pushServers!(5)
+        await expect(canvas).toHaveAttribute("aria-label", /China.*5\/6 online/)
+
+        const { radius } = computeSphereMetrics(box.width, box.height)
+        const dLon = -(70 * (180 / Math.PI)) / Math.max(60, radius)
+        const inputs: RegionMarkerInput[] = allRegions.map(([code, total]) => ({
+            code,
+            total,
+            online: total,
+            lat: REGION_COORDS[code][0],
+            lon: REGION_COORDS[code][1],
+        }))
+        const baseCenter = weightedCameraCenter(inputs)
+        const draggedCam = prepareCamera(baseCenter.lat, baseCenter.lon + dLon)
+        const draggedClusters = clusterMarkers(
+            inputs,
+            draggedCam,
+            box.width / 2,
+            box.height / 2,
+            radius,
+            null,
+        )
+        const draggedCn = draggedClusters.find((c) => c.members.some((m) => m.code === "CN"))!
+        expect(
+            Math.hypot(draggedCn.x - cnInitialPos.x, draggedCn.y - cnInitialPos.y),
+        ).toBeGreaterThan(35)
+        await canvas.click({ position: { x: draggedCn.x, y: draggedCn.y } })
+        await expect(page).toHaveURL(/\/\?region=CN$/)
     })
 })

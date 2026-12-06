@@ -248,6 +248,9 @@
 .metric-grid + .servers-section {
     margin-top: 32px;
 }
+.metric-grid[data-has-globe] + .servers-section {
+    margin-top: 14px;
+}
 .metric-grid > :last-child:nth-child(odd) {
     grid-column: 1/-1;
 }
@@ -283,7 +286,7 @@
     );
     position: relative;
     grid-column: 1 / -1;
-    height: 252px;
+    height: 276px;
     min-width: 0;
     background: var(--color-kumo-base);
     border: 1px solid var(--color-kumo-line);

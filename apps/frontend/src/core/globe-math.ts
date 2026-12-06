@@ -12,17 +12,23 @@ export const LIGHT_BUCKETS = 16
 /** Latitude band count for equal-latitude staggered dot sampling (~3.2° per band). */
 const LAT_BANDS = 56
 
-/** Camera latitude clamp during weighted auto-aim and user vertical drag. */
+/** Camera latitude limits during weighted auto-aim and user vertical drag. */
 export const MAX_AUTO_LAT_DEG = 45
 export const MAX_DRAG_LAT_DEG = 65
 
-/** Sphere padding inside the canvas short edge so rings and rim never clip. */
-export const SPHERE_PADDING_PX = 4
-
-/** Marker radius bounds and minimum edge-to-edge gap (px) before clustering. */
+/** Marker radius bounds, minimum edge-to-edge gap (px), halo spread, and pulse spread. */
 export const MIN_MARKER_RADIUS_PX = 4.5
 export const MAX_MARKER_RADIUS_PX = 8.5
 export const MIN_MARKER_GAP_PX = 4
+export const HALO_SPREAD_PX = 7
+export const PULSE_SPREAD_PX = 7
+
+/**
+ * Sphere padding inside the canvas short edge: accommodates both outer atmospheric halo
+ * (+HALO_SPREAD_PX) and a limb marker's pulse ring (MAX_MARKER_RADIUS_PX + PULSE_SPREAD_PX)
+ * without clipping.
+ */
+export const SPHERE_PADDING_PX = 16
 
 // Normalized directional light vector (-0.42, +0.48, +0.77) from upper-left-front.
 const LIGHT_RAW_X = -0.42
@@ -104,6 +110,11 @@ function parseRegionCoords(packed: string): Readonly<Record<string, readonly [nu
 export const REGION_COORDS: Readonly<Record<string, readonly [lat: number, lon: number]>> =
     /* @__PURE__ */ parseRegionCoords(REGION_COORDS_PACKED)
 
+/** Clamps latitude in degrees to [-limit, +limit]. */
+export function clampLat(lat: number, limit = MAX_DRAG_LAT_DEG): number {
+    return Math.max(-limit, Math.min(limit, lat))
+}
+
 /** Converts geographic (lat, lon) in degrees to a right-handed unit sphere vector (+Z at 0°N, 0°E). */
 export function latLonToVec3(lat: number, lon: number): [x: number, y: number, z: number] {
     const phi = lat * DEG_TO_RAD
@@ -138,8 +149,6 @@ export function getLandDots(): Float32Array {
 }
 
 export interface CameraBasis {
-    lat: number
-    lon: number
     sinLat: number
     cosLat: number
     sinLon: number
@@ -150,8 +159,6 @@ export function prepareCamera(lat: number, lon: number): CameraBasis {
     const phi = lat * DEG_TO_RAD
     const lam = lon * DEG_TO_RAD
     return {
-        lat,
-        lon,
         sinLat: Math.sin(phi),
         cosLat: Math.cos(phi),
         sinLon: Math.sin(lam),
@@ -159,27 +166,37 @@ export function prepareCamera(lat: number, lon: number): CameraBasis {
     }
 }
 
-/** Rotates a world unit vector into camera space where (cam.lat, cam.lon) maps to (0, 0, +1). */
+export interface Vec3Mut {
+    x: number
+    y: number
+    z: number
+}
+
+/**
+ * Rotates a world unit vector into camera space where (camLat, camLon) maps to (0, 0, +1).
+ * Pass `out` in hot loops to avoid per-point object allocations.
+ */
 export function rotateVec3(
     wx: number,
     wy: number,
     wz: number,
     cam: CameraBasis,
-): [x: number, y: number, z: number] {
-    const x1 = wx * cam.cosLon - wz * cam.sinLon
+    out: Vec3Mut = { x: 0, y: 0, z: 0 },
+): Vec3Mut {
     const z1 = wx * cam.sinLon + wz * cam.cosLon
-    const y = wy * cam.cosLat - z1 * cam.sinLat
-    const z = wy * cam.sinLat + z1 * cam.cosLat
-    return [x1, y, z]
+    out.x = wx * cam.cosLon - wz * cam.sinLon
+    out.y = wy * cam.cosLat - z1 * cam.sinLat
+    out.z = wy * cam.sinLat + z1 * cam.cosLat
+    return out
 }
 
 export interface ProjectedPoint {
     x: number
     y: number
     z: number
-    vx: number
-    vy: number
 }
+
+const projectScratch: Vec3Mut = { x: 0, y: 0, z: 0 }
 
 /** Projects geographic (lat, lon) onto screen (cx, cy, radius), returning null if back-face culled. */
 export function projectLatLon(
@@ -191,14 +208,12 @@ export function projectLatLon(
     radius: number,
 ): ProjectedPoint | null {
     const [wx, wy, wz] = latLonToVec3(lat, lon)
-    const [vx, vy, z] = rotateVec3(wx, wy, wz, cam)
-    if (z <= CULL_Z) return null
+    const v = rotateVec3(wx, wy, wz, cam, projectScratch)
+    if (v.z <= CULL_Z) return null
     return {
-        x: cx + vx * radius,
-        y: cy - vy * radius,
-        z,
-        vx,
-        vy,
+        x: cx + v.x * radius,
+        y: cy - v.y * radius,
+        z: v.z,
     }
 }
 
@@ -295,11 +310,19 @@ export function weightedCameraCenter(markers: readonly RegionMarkerInput[]): {
         sinSum += Math.sin(lam) * w
         cosSum += Math.cos(lam) * w
     }
-    const rawLat = latSum / weightSum
-    const lat = Math.max(-MAX_AUTO_LAT_DEG, Math.min(MAX_AUTO_LAT_DEG, rawLat))
+    const lat = clampLat(latSum / weightSum, MAX_AUTO_LAT_DEG)
     const lon =
         Math.hypot(sinSum, cosSum) > 1e-6 ? Math.atan2(sinSum, cosSum) * RAD_TO_DEG : markers[0].lon
     return { lat, lon: wrapLon(lon) }
+}
+
+/** Resolves the target camera orientation: the picked region's coordinates if mapped, else fallbackCenter. */
+export function resolveCameraTarget(
+    pickedRegion: string | null,
+    fallbackCenter: { lat: number; lon: number },
+): { lat: number; lon: number } {
+    const coord = pickedRegion ? REGION_COORDS[pickedRegion] : undefined
+    return coord ? { lat: coord[0], lon: coord[1] } : fallbackCenter
 }
 
 /** Marker radius grows sub-linearly with server count and caps at MAX_MARKER_RADIUS_PX. */
@@ -320,18 +343,43 @@ export function regionPulsePhase(code: string): number {
     return ((h >>> 0) % 1000) / 1000
 }
 
-export interface ProjectedMarker extends RegionMarkerInput {
-    x: number
-    y: number
-    z: number
+export interface PreparedMarker extends RegionMarkerInput {
+    wx: number
+    wy: number
+    wz: number
     radius: number
+    phase: number
+}
+
+function compareMembers(a: { total: number; code: string }, b: { total: number; code: string }) {
+    return b.total - a.total || a.code.localeCompare(b.code)
+}
+
+/**
+ * Precomputes unit-sphere vectors, radii, pulse phases, and canonical ordering once
+ * when `inputs` changes so per-frame projection does no trig or string sorting.
+ */
+export function prepareMarkers(inputs: readonly RegionMarkerInput[]): PreparedMarker[] {
+    return inputs
+        .map((m) => {
+            const [wx, wy, wz] = latLonToVec3(m.lat, m.lon)
+            return {
+                ...m,
+                wx,
+                wy,
+                wz,
+                radius: markerRadius(m.total),
+                phase: regionPulsePhase(m.code),
+            }
+        })
+        .sort(compareMembers)
 }
 
 export interface MarkerCluster {
     /** Canonical primary code (members[0].code). */
     primaryCode: string
     /** Members ordered by total desc, code asc. */
-    members: ProjectedMarker[]
+    members: PreparedMarker[]
     total: number
     online: number
     x: number
@@ -342,48 +390,37 @@ export interface MarkerCluster {
     selected: boolean
 }
 
-function compareMembers(a: { total: number; code: string }, b: { total: number; code: string }) {
-    return b.total - a.total || a.code.localeCompare(b.code)
-}
-
 /**
- * Projects front-facing markers and deterministically merges screen-overlapping markers
+ * Projects precomputed markers and deterministically merges screen-overlapping markers
  * so no two output clusters have center distance < rA + rB + MIN_MARKER_GAP_PX.
+ * Returned clusters are sorted back-to-front by `z` for direct painter's-order rendering.
  */
-export function clusterMarkers(
-    inputs: readonly RegionMarkerInput[],
+export function clusterPreparedMarkers(
+    prepared: readonly PreparedMarker[],
     cam: CameraBasis,
     cx: number,
     cy: number,
     sphereRadius: number,
     pickedRegion: string | null,
 ): MarkerCluster[] {
-    const visible: ProjectedMarker[] = []
-    for (const m of inputs) {
-        const proj = projectLatLon(m.lat, m.lon, cam, cx, cy, sphereRadius)
-        if (!proj) continue
-        visible.push({
-            ...m,
-            x: proj.x,
-            y: proj.y,
-            z: proj.z,
-            radius: markerRadius(m.total),
+    const clusters: MarkerCluster[] = []
+    for (let i = 0; i < prepared.length; i++) {
+        const m = prepared[i]
+        const v = rotateVec3(m.wx, m.wy, m.wz, cam, projectScratch)
+        if (v.z <= CULL_Z) continue
+        clusters.push({
+            primaryCode: m.code,
+            members: [m],
+            total: m.total,
+            online: m.online,
+            x: cx + v.x * sphereRadius,
+            y: cy - v.y * sphereRadius,
+            z: v.z,
+            radius: m.radius,
+            phase: m.phase,
+            selected: pickedRegion !== null && m.code === pickedRegion,
         })
     }
-    visible.sort(compareMembers)
-
-    const clusters: MarkerCluster[] = visible.map((m) => ({
-        primaryCode: m.code,
-        members: [m],
-        total: m.total,
-        online: m.online,
-        x: m.x,
-        y: m.y,
-        z: m.z,
-        radius: m.radius,
-        phase: regionPulsePhase(m.code),
-        selected: pickedRegion !== null && m.code === pickedRegion,
-    }))
 
     let merged = true
     while (merged) {
@@ -405,7 +442,7 @@ export function clusterMarkers(
                         y: (a.y * a.total + b.y * b.total) / nextTotal,
                         z: (a.z * a.total + b.z * b.total) / nextTotal,
                         radius: markerRadius(nextTotal),
-                        phase: regionPulsePhase(members[0].code),
+                        phase: members[0].phase,
                         selected:
                             pickedRegion !== null && members.some((m) => m.code === pickedRegion),
                     }
@@ -417,7 +454,20 @@ export function clusterMarkers(
         }
     }
 
+    clusters.sort((a, b) => a.z - b.z)
     return clusters
+}
+
+/** Convenience wrapper used by tests or one-off callers starting from raw RegionMarkerInput[]. */
+export function clusterMarkers(
+    inputs: readonly RegionMarkerInput[],
+    cam: CameraBasis,
+    cx: number,
+    cy: number,
+    sphereRadius: number,
+    pickedRegion: string | null,
+): MarkerCluster[] {
+    return clusterPreparedMarkers(prepareMarkers(inputs), cam, cx, cy, sphereRadius, pickedRegion)
 }
 
 /**

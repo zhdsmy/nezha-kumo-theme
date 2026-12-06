@@ -2,20 +2,27 @@ import { useResolvedMode } from "@/app/prefs"
 import { RegionFlag } from "@/components/RegionFlag"
 import {
     CULL_Z,
+    HALO_SPREAD_PX,
     LIGHT_BUCKETS,
-    MAX_AUTO_LAT_DEG,
-    MAX_DRAG_LAT_DEG,
     type MarkerCluster,
+    PULSE_SPREAD_PX,
+    type PreparedMarker,
     RAD_TO_DEG,
     REGION_COORDS,
     type RegionMarkerInput,
-    clusterMarkers,
+    SPHERE_PADDING_PX,
+    type Vec3Mut,
+    clampLat,
+    clusterPreparedMarkers,
     computeSphereMetrics,
     dotLightBucket,
     getLandDots,
     hitTestCluster,
     nextRegionOnClusterClick,
     prepareCamera,
+    prepareMarkers,
+    resolveCameraTarget,
+    rotateVec3,
     shortestLonDelta,
     stepCriticallyDamped,
     stepLongitudeSpring,
@@ -32,13 +39,23 @@ const AUTO_SPIN_DEG_PER_SEC = 14
 const RESUME_SPIN_DELAY_MS = 1500
 const SPRING_OMEGA = 7.5
 const INERTIA_DECAY = 4.5
+const MIN_INERTIA_VEL_DEG = 0.05
 const LAT_EASE_RATE = 3.5
 const PULSE_HZ = 0.45
 const CLICK_SLOP_PX = 5
 const MAX_DRAG_VEL_DEG = 320
 const STALE_MOVE_MS = 80
 const BASE_DOT_RADIUS_RATIO = 0.0122
-const IDLE_FRAME_DELAY_MS = 30
+const IDLE_FRAME_DELAY_MS = 42
+
+const SELECTED_RADIUS_BOOST_PX = 1.25
+const UNSELECTED_DIM_ALPHA = 0.36
+const UNSELECTED_HOVER_ALPHA = 0.78
+
+const TOOLTIP_HALF_WIDTH_CLAMP_PX = 72
+const TOOLTIP_FLIP_TOP_PX = 52
+const TOOLTIP_OFFSET_ABOVE_PX = 12
+const TOOLTIP_OFFSET_BELOW_PX = 14
 
 const DOT_BUCKET_ALPHAS = Float32Array.from({ length: LIGHT_BUCKETS }, (_, i) => {
     const t = (i + 0.5) / LIGHT_BUCKETS
@@ -57,7 +74,6 @@ const GLOBE_CSS_VARS = {
     dot: "var(--text-color-kumo-default)",
     offline: "var(--text-color-kumo-placeholder)",
     online: "var(--color-kumo-brand)",
-    selected: "var(--text-color-kumo-brand)",
 } as const
 
 interface ResolvedPalette {
@@ -73,7 +89,6 @@ interface ResolvedPalette {
     dot: string
     offline: string
     online: string
-    selected: string
 }
 
 interface BackdropGradients {
@@ -82,12 +97,18 @@ interface BackdropGradients {
     limb: CanvasGradient
 }
 
-interface TooltipState {
+interface HoverAnchor {
     primaryCode: string
+    codes: readonly string[]
     x: number
     y: number
     cardWidth: number
-    members: { code: string; online: number; total: number }[]
+}
+
+export interface RegionHoverChannel {
+    get: () => string | null
+    set: (code: string | null) => void
+    subscribe: (listener: () => void) => () => void
 }
 
 function readPalette(probeEl: HTMLElement, mode: "light" | "dark"): ResolvedPalette {
@@ -108,7 +129,6 @@ function readPalette(probeEl: HTMLElement, mode: "light" | "dark"): ResolvedPale
         dot: resolveVar(GLOBE_CSS_VARS.dot),
         offline: resolveVar(GLOBE_CSS_VARS.offline),
         online: resolveVar(GLOBE_CSS_VARS.online),
-        selected: resolveVar(GLOBE_CSS_VARS.selected),
     }
 }
 
@@ -119,7 +139,7 @@ function buildGradients(
     cy: number,
     radius: number,
 ): BackdropGradients {
-    const halo = ctx.createRadialGradient(cx, cy, radius * 0.92, cx, cy, radius + 7)
+    const halo = ctx.createRadialGradient(cx, cy, radius * 0.92, cx, cy, radius + HALO_SPREAD_PX)
     halo.addColorStop(0, palette.haloInner)
     halo.addColorStop(1, palette.haloOuter)
 
@@ -146,7 +166,7 @@ export interface GlobeCardProps {
     onlineByRegion: Readonly<Record<string, number>>
     fed: boolean
     pickedRegion: string | null
-    hoveredRegion?: string | null
+    hoverChannel?: RegionHoverChannel
     interactive: boolean
     onSelectRegion: (region: string | null) => void
 }
@@ -156,7 +176,7 @@ export default function GlobeCard({
     onlineByRegion,
     fed,
     pickedRegion,
-    hoveredRegion = null,
+    hoverChannel,
     interactive,
     onSelectRegion,
 }: GlobeCardProps) {
@@ -166,7 +186,18 @@ export default function GlobeCard({
     const backdropRef = useRef<HTMLCanvasElement>(null)
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const probeRef = useRef<HTMLSpanElement>(null)
-    const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+    const [hoverAnchor, setHoverAnchor] = useState<HoverAnchor | null>(null)
+
+    const regionTotalsMap = useMemo(() => new Map(regions), [regions])
+
+    const regionCodesKey = useMemo(
+        () =>
+            regions
+                .filter(([code]) => code in REGION_COORDS)
+                .map(([code]) => code)
+                .join(","),
+        [regions],
+    )
 
     const markerInputs = useMemo<RegionMarkerInput[]>(() => {
         const out: RegionMarkerInput[] = []
@@ -184,12 +215,25 @@ export default function GlobeCard({
         return out
     }, [regions, onlineByRegion])
 
+    const preparedMarkers = useMemo(() => prepareMarkers(markerInputs), [markerInputs])
+    const weightedCenter = useMemo(() => weightedCameraCenter(markerInputs), [markerInputs])
+
     const summaryLabel = useMemo(() => {
         const items = regions
-            .map(([code, count]) => `${regionName(code, i18n.language)} ${count}`)
+            .map(([code, total]) =>
+                t("overview.regionItem", {
+                    region: regionName(code, i18n.language),
+                    online: fed ? (onlineByRegion[code] ?? 0) : "—",
+                    total,
+                }),
+            )
             .join(", ")
-        return items ? `${t("overview.regions")}: ${items}` : t("overview.regions")
-    }, [regions, i18n.language, t])
+        const base = items ? `${t("overview.regions")}: ${items}` : t("overview.regions")
+        if (!pickedRegion) return base
+        return `${base} · ${t("overview.regionSelected", {
+            region: regionName(pickedRegion, i18n.language),
+        })}`
+    }, [regions, onlineByRegion, fed, pickedRegion, i18n.language, t])
 
     const runtimeRef = useRef<{
         camLat: number
@@ -197,7 +241,7 @@ export default function GlobeCard({
         velLat: number
         velLon: number
         flyTarget: { lat: number; lon: number } | null
-        userDraggedOnPick: boolean
+        userDragged: boolean
         dragging: boolean
         releaseAt: number
         lastFrameAt: number
@@ -210,10 +254,13 @@ export default function GlobeCard({
         height: number
         dpr: number
         hoveredPrimary: string | null
+        hoverX: number
+        hoverY: number
         lastClusters: MarkerCluster[]
         palette: ResolvedPalette | null
         backdropKey: string
-        markerInputs: RegionMarkerInput[]
+        preparedMarkers: PreparedMarker[]
+        weightedCenter: { lat: number; lon: number }
         pickedRegion: string | null
         hoveredRegion: string | null
         fed: boolean
@@ -221,21 +268,20 @@ export default function GlobeCard({
         onSelectRegion: (region: string | null) => void
         initializedCamera: boolean
         prevPicked: string | null | undefined
+        prevCodesKey: string
         requestSync: () => void
+        clearHover: () => void
     } | null>(null)
 
     if (!runtimeRef.current) {
-        const initialTarget =
-            pickedRegion && REGION_COORDS[pickedRegion]
-                ? { lat: REGION_COORDS[pickedRegion][0], lon: REGION_COORDS[pickedRegion][1] }
-                : weightedCameraCenter(markerInputs)
+        const initialTarget = resolveCameraTarget(pickedRegion, weightedCenter)
         runtimeRef.current = {
             camLat: initialTarget.lat,
             camLon: initialTarget.lon,
             velLat: 0,
             velLon: 0,
             flyTarget: null,
-            userDraggedOnPick: false,
+            userDragged: false,
             dragging: false,
             releaseAt: 0,
             lastFrameAt: 0,
@@ -250,25 +296,30 @@ export default function GlobeCard({
             height: 0,
             dpr: 1,
             hoveredPrimary: null,
+            hoverX: 0,
+            hoverY: 0,
             lastClusters: [],
             palette: null,
             backdropKey: "",
-            markerInputs,
+            preparedMarkers,
+            weightedCenter,
             pickedRegion,
-            hoveredRegion,
+            hoveredRegion: hoverChannel?.get() ?? null,
             fed,
             interactive,
             onSelectRegion,
-            initializedCamera: markerInputs.length > 0,
+            initializedCamera: preparedMarkers.length > 0,
             prevPicked: pickedRegion,
+            prevCodesKey: regionCodesKey,
             requestSync: () => {},
+            clearHover: () => {},
         }
     }
 
     const rt = runtimeRef.current
-    rt.markerInputs = markerInputs
+    rt.preparedMarkers = preparedMarkers
+    rt.weightedCenter = weightedCenter
     rt.pickedRegion = pickedRegion
-    rt.hoveredRegion = hoveredRegion
     rt.fed = fed
     rt.interactive = interactive
     rt.onSelectRegion = onSelectRegion
@@ -292,6 +343,9 @@ export default function GlobeCard({
             { length: LIGHT_BUCKETS },
             () => new Float32Array(dotCount * 3),
         )
+        const dotScratch: Vec3Mut = { x: 0, y: 0, z: 0 }
+
+        const hasInertia = (): boolean => Math.hypot(s.velLat, s.velLon) > MIN_INERTIA_VEL_DEG
 
         const stopLoop = () => {
             if (s.idleTimer !== 0) {
@@ -305,14 +359,20 @@ export default function GlobeCard({
             s.lastFrameAt = 0
         }
 
+        const clearHover = () => {
+            if (s.hoveredPrimary !== null) {
+                s.hoveredPrimary = null
+                setHoverAnchor(null)
+            }
+        }
+        s.clearHover = clearHover
+
         const needsContinuousLoop = (): boolean => {
             if (!s.inView || s.docHidden || s.reducedMotion) return false
             if (s.width <= 0 || s.height <= 0) return false
-            if (s.dragging) return true
-            if (s.flyTarget !== null) return true
-            if (Math.hypot(s.velLat, s.velLon) > 0.05) return true
+            if (s.dragging || s.flyTarget !== null || hasInertia()) return true
             if (s.pickedRegion === null && s.hoveredPrimary === null) return true
-            return s.markerInputs.some((m) => !s.fed || m.online > 0)
+            return s.preparedMarkers.some((m) => !s.fed || m.online > 0)
         }
 
         const stepPhysics = (now: number) => {
@@ -360,16 +420,13 @@ export default function GlobeCard({
                 return
             }
 
-            if (Math.hypot(s.velLat, s.velLon) > 0.05) {
+            if (hasInertia()) {
                 s.camLon = wrapLon(s.camLon + s.velLon * dt)
-                s.camLat = Math.max(
-                    -MAX_DRAG_LAT_DEG,
-                    Math.min(MAX_DRAG_LAT_DEG, s.camLat + s.velLat * dt),
-                )
+                s.camLat = clampLat(s.camLat + s.velLat * dt)
                 const decay = Math.exp(-INERTIA_DECAY * dt)
                 s.velLon *= decay
                 s.velLat *= decay
-                if (Math.hypot(s.velLat, s.velLon) <= 0.05) {
+                if (!hasInertia()) {
                     s.velLat = 0
                     s.velLon = 0
                 }
@@ -381,8 +438,7 @@ export default function GlobeCard({
                 now - s.releaseAt >= RESUME_SPIN_DELAY_MS
             ) {
                 s.camLon = wrapLon(s.camLon - AUTO_SPIN_DEG_PER_SEC * dt)
-                const targetLat = weightedCameraCenter(s.markerInputs).lat
-                s.camLat += (targetLat - s.camLat) * (1 - Math.exp(-LAT_EASE_RATE * dt))
+                s.camLat += (s.weightedCenter.lat - s.camLat) * (1 - Math.exp(-LAT_EASE_RATE * dt))
             }
         }
 
@@ -407,7 +463,7 @@ export default function GlobeCard({
                 bgCtx.clearRect(0, 0, s.width, s.height)
 
                 bgCtx.beginPath()
-                bgCtx.arc(cx, cy, radius + 7, 0, TAU)
+                bgCtx.arc(cx, cy, radius + HALO_SPREAD_PX, 0, TAU)
                 bgCtx.fillStyle = gradients.halo
                 bgCtx.fill()
 
@@ -427,30 +483,23 @@ export default function GlobeCard({
 
             ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0)
             ctx.globalAlpha = 1
-            const clearSpan = radius + 20
+            const clearSpan = radius + SPHERE_PADDING_PX
             ctx.clearRect(cx - clearSpan, cy - clearSpan, clearSpan * 2, clearSpan * 2)
 
-            // Land dot matrix quantized into 16 directional-light + limb-falloff opacity buckets
             const cam = prepareCamera(s.camLat, s.camLon)
             bucketCounts.fill(0)
             const baseDotR = Math.max(0.85, radius * BASE_DOT_RADIUS_RATIO)
 
             for (let i = 0; i < dots.length; i += 3) {
-                const wx = dots[i]
-                const wy = dots[i + 1]
-                const wz = dots[i + 2]
-                const z1 = wx * cam.sinLon + wz * cam.cosLon
-                const z = wy * cam.sinLat + z1 * cam.cosLat
-                if (z <= CULL_Z) continue
-                const vx = wx * cam.cosLon - wz * cam.sinLon
-                const vy = wy * cam.cosLat - z1 * cam.sinLat
-                const bucket = dotLightBucket(vx, vy, z)
+                const v = rotateVec3(dots[i], dots[i + 1], dots[i + 2], cam, dotScratch)
+                if (v.z <= CULL_Z) continue
+                const bucket = dotLightBucket(v.x, v.y, v.z)
                 const offset = bucketCounts[bucket] * 3
                 bucketCounts[bucket]++
                 const buf = bucketBuffers[bucket]
-                buf[offset] = cx + vx * radius
-                buf[offset + 1] = cy - vy * radius
-                buf[offset + 2] = baseDotR * (0.65 + 0.42 * z)
+                buf[offset] = cx + v.x * radius
+                buf[offset + 1] = cy - v.y * radius
+                buf[offset + 2] = baseDotR * (0.65 + 0.42 * v.z)
             }
 
             ctx.fillStyle = palette.dot
@@ -472,26 +521,53 @@ export default function GlobeCard({
             }
             ctx.globalAlpha = 1
 
-            // Region markers (clustered deterministically, sorted back-to-front)
-            const clusters = clusterMarkers(s.markerInputs, cam, cx, cy, radius, s.pickedRegion)
+            // Clusters are already sorted back-to-front by `z` from clusterPreparedMarkers
+            const clusters = clusterPreparedMarkers(
+                s.preparedMarkers,
+                cam,
+                cx,
+                cy,
+                radius,
+                s.pickedRegion,
+            )
             s.lastClusters = clusters
-            const drawOrder = [...clusters].sort((a, b) => a.z - b.z)
+
+            // Keep tooltip synchronized with camera motion or cull if marker rotated out of view
+            if (s.hoveredPrimary !== null) {
+                const tracked = clusters.find((c) => c.primaryCode === s.hoveredPrimary)
+                if (!tracked) {
+                    clearHover()
+                } else if (Math.hypot(tracked.x - s.hoverX, tracked.y - s.hoverY) > 0.75) {
+                    s.hoverX = tracked.x
+                    s.hoverY = tracked.y
+                    setHoverAnchor({
+                        primaryCode: tracked.primaryCode,
+                        codes: tracked.members.map((m) => m.code),
+                        x: tracked.x,
+                        y: tracked.y,
+                        cardWidth: s.width,
+                    })
+                }
+            }
+
+            const hasSelection = s.pickedRegion !== null
             const timeSec = now / 1000
 
-            for (const c of drawOrder) {
+            for (const c of clusters) {
                 const isOffline = s.fed && c.online === 0
                 const isSelected = c.selected
                 const isHovered =
                     s.hoveredPrimary === c.primaryCode ||
                     (s.hoveredRegion !== null && c.members.some((m) => m.code === s.hoveredRegion))
+                const drawR = isSelected ? c.radius + SELECTED_RADIUS_BOOST_PX : c.radius
 
-                if (!s.reducedMotion && !isOffline) {
+                if (!s.reducedMotion && !isOffline && (!hasSelection || isSelected)) {
                     const phase = (((timeSec * PULSE_HZ + c.phase) % 1) + 1) % 1
-                    const pulseRadius = c.radius + phase * 9
+                    const pulseRadius = drawR + phase * PULSE_SPREAD_PX
                     const pulseAlpha = (1 - phase) * (1 - phase) * 0.44
                     ctx.beginPath()
                     ctx.arc(c.x, c.y, pulseRadius, 0, TAU)
-                    ctx.strokeStyle = isSelected ? palette.selected : palette.online
+                    ctx.strokeStyle = palette.online
                     ctx.lineWidth = 1.25
                     ctx.globalAlpha = pulseAlpha
                     ctx.stroke()
@@ -500,26 +576,32 @@ export default function GlobeCard({
 
                 if (isSelected || isHovered) {
                     ctx.beginPath()
-                    ctx.arc(c.x, c.y, c.radius + 4, 0, TAU)
-                    ctx.strokeStyle = isSelected ? palette.selected : palette.online
-                    ctx.lineWidth = isSelected ? 1.75 : 1.35
+                    ctx.arc(c.x, c.y, drawR + 4, 0, TAU)
+                    ctx.strokeStyle = palette.online
+                    ctx.lineWidth = isSelected ? 1.8 : 1.3
+                    ctx.globalAlpha = isSelected ? 1 : 0.72
                     ctx.stroke()
+                    ctx.globalAlpha = 1
                 }
 
                 // Backing ring separates marker cleanly from land dots
                 ctx.beginPath()
-                ctx.arc(c.x, c.y, c.radius + 1.5, 0, TAU)
+                ctx.arc(c.x, c.y, drawR + 1.5, 0, TAU)
                 ctx.fillStyle = palette.base
                 ctx.fill()
 
+                const fillAlpha =
+                    hasSelection && !isSelected
+                        ? isHovered
+                            ? UNSELECTED_HOVER_ALPHA
+                            : UNSELECTED_DIM_ALPHA
+                        : 1
                 ctx.beginPath()
-                ctx.arc(c.x, c.y, c.radius, 0, TAU)
-                ctx.fillStyle = isOffline
-                    ? palette.offline
-                    : isSelected
-                      ? palette.selected
-                      : palette.online
+                ctx.arc(c.x, c.y, drawR, 0, TAU)
+                ctx.fillStyle = isOffline ? palette.offline : palette.online
+                ctx.globalAlpha = fillAlpha
                 ctx.fill()
+                ctx.globalAlpha = 1
 
                 if (c.members.length > 1) {
                     ctx.beginPath()
@@ -532,9 +614,7 @@ export default function GlobeCard({
 
         const scheduleNext = () => {
             if (!needsContinuousLoop() || s.rafId !== 0 || s.idleTimer !== 0) return
-            const highRate =
-                s.dragging || s.flyTarget !== null || Math.hypot(s.velLat, s.velLon) > 0.05
-            if (highRate) {
+            if (s.dragging || s.flyTarget !== null || hasInertia()) {
                 s.rafId = requestAnimationFrame(tick)
             } else {
                 s.idleTimer = window.setTimeout(() => {
@@ -647,12 +727,10 @@ export default function GlobeCard({
             s.reducedMotion = motionMedia.matches
             if (s.reducedMotion) {
                 stopLoop()
-                if (s.pickedRegion && REGION_COORDS[s.pickedRegion] && !s.userDraggedOnPick) {
-                    ;[s.camLat, s.camLon] = REGION_COORDS[s.pickedRegion]
-                } else if (s.pickedRegion === null && !s.userDraggedOnPick) {
-                    const center = weightedCameraCenter(s.markerInputs)
-                    s.camLat = center.lat
-                    s.camLon = center.lon
+                if (!s.userDragged) {
+                    const target = resolveCameraTarget(s.pickedRegion, s.weightedCenter)
+                    s.camLat = target.lat
+                    s.camLon = target.lon
                 }
             }
             requestSync()
@@ -666,16 +744,10 @@ export default function GlobeCard({
         let lastX = 0
         let lastY = 0
         let lastMoveTime = 0
+        let dragVelLon = 0
+        let dragVelLat = 0
         let movedBeyondSlop = false
         let captured = false
-
-        const clearHover = () => {
-            if (s.hoveredPrimary !== null) {
-                s.hoveredPrimary = null
-                setTooltip(null)
-                requestSync()
-            }
-        }
 
         const updateCursor = (hit: MarkerCluster | null) => {
             if (s.dragging) {
@@ -687,8 +759,33 @@ export default function GlobeCard({
             }
         }
 
+        const abortPointer = () => {
+            if (activePointerId === null) return
+            const pid = activePointerId
+            const wasDrag = movedBeyondSlop
+            activePointerId = null
+            movedBeyondSlop = false
+            if (captured) {
+                captured = false
+                try {
+                    canvas.releasePointerCapture(pid)
+                } catch {
+                    // Ignore if already released.
+                }
+            }
+            if (wasDrag) {
+                s.dragging = false
+                s.releaseAt = performance.now()
+                s.velLat = 0
+                s.velLon = 0
+                updateCursor(null)
+                requestSync()
+            }
+        }
+
         const onPointerDown = (e: PointerEvent) => {
-            if (e.pointerType === "mouse" && e.button !== 0) return
+            if (activePointerId !== null) return
+            if (e.pointerType === "mouse" && (e.button !== 0 || e.ctrlKey)) return
             activePointerId = e.pointerId
             pointerType = e.pointerType
             downX = e.clientX
@@ -696,10 +793,10 @@ export default function GlobeCard({
             lastX = e.clientX
             lastY = e.clientY
             lastMoveTime = performance.now()
+            dragVelLon = 0
+            dragVelLat = 0
             movedBeyondSlop = false
             captured = false
-            s.velLat = 0
-            s.velLon = 0
         }
 
         const onPointerMove = (e: PointerEvent) => {
@@ -708,81 +805,86 @@ export default function GlobeCard({
             const py = e.clientY - rect.top
 
             if (activePointerId === e.pointerId) {
-                const totalDist = Math.hypot(e.clientX - downX, e.clientY - downY)
-                if (!movedBeyondSlop && totalDist >= CLICK_SLOP_PX) {
-                    movedBeyondSlop = true
-                    s.dragging = true
-                    s.flyTarget = null
-                    if (s.pickedRegion !== null) s.userDraggedOnPick = true
-                    clearHover()
-                    if (pointerType !== "touch") {
-                        try {
-                            canvas.setPointerCapture(e.pointerId)
-                            captured = true
-                        } catch {
-                            // Ignore synthetic events without active pointer registration.
+                // Guard against swallowed pointerup (e.g. contextmenu / window switch)
+                if (e.pointerType !== "touch" && (e.buttons & 1) === 0) {
+                    abortPointer()
+                } else {
+                    const totalDist = Math.hypot(e.clientX - downX, e.clientY - downY)
+                    if (!movedBeyondSlop && totalDist >= CLICK_SLOP_PX) {
+                        movedBeyondSlop = true
+                        s.dragging = true
+                        s.flyTarget = null
+                        s.userDragged = true
+                        s.velLat = 0
+                        s.velLon = 0
+                        clearHover()
+                        requestSync()
+                        if (pointerType !== "touch") {
+                            try {
+                                canvas.setPointerCapture(e.pointerId)
+                                captured = true
+                            } catch {
+                                // Ignore synthetic events without active pointer registration.
+                            }
                         }
+                        updateCursor(null)
                     }
-                    updateCursor(null)
-                }
 
-                if (movedBeyondSlop) {
-                    const now = performance.now()
-                    const dt = Math.max(0.004, (now - lastMoveTime) / 1000)
-                    const dx = e.clientX - lastX
-                    const dy = e.clientY - lastY
-                    lastX = e.clientX
-                    lastY = e.clientY
-                    lastMoveTime = now
+                    if (movedBeyondSlop) {
+                        const now = performance.now()
+                        const dt = Math.max(0.004, (now - lastMoveTime) / 1000)
+                        const dx = e.clientX - lastX
+                        const dy = e.clientY - lastY
+                        lastX = e.clientX
+                        lastY = e.clientY
+                        lastMoveTime = now
 
-                    const { radius } = computeSphereMetrics(s.width, s.height)
-                    const degPerPx = RAD_TO_DEG / Math.max(60, radius)
-                    const dLon = -dx * degPerPx
-                    const dLat = pointerType === "touch" ? 0 : dy * degPerPx
+                        const { radius } = computeSphereMetrics(s.width, s.height)
+                        const degPerPx = RAD_TO_DEG / Math.max(60, radius)
+                        const dLon = -dx * degPerPx
+                        const dLat = pointerType === "touch" ? 0 : dy * degPerPx
 
-                    s.camLon = wrapLon(s.camLon + dLon)
-                    if (dLat !== 0) {
-                        s.camLat = Math.max(
-                            -MAX_DRAG_LAT_DEG,
-                            Math.min(MAX_DRAG_LAT_DEG, s.camLat + dLat),
+                        s.camLon = wrapLon(s.camLon + dLon)
+                        if (dLat !== 0) {
+                            s.camLat = clampLat(s.camLat + dLat)
+                        }
+
+                        const instVelLon = Math.max(
+                            -MAX_DRAG_VEL_DEG,
+                            Math.min(MAX_DRAG_VEL_DEG, dLon / dt),
                         )
+                        const instVelLat = Math.max(
+                            -MAX_DRAG_VEL_DEG,
+                            Math.min(MAX_DRAG_VEL_DEG, dLat / dt),
+                        )
+                        dragVelLon = dragVelLon * 0.35 + instVelLon * 0.65
+                        dragVelLat = dragVelLat * 0.35 + instVelLat * 0.65
+                        s.velLon = dragVelLon
+                        s.velLat = dragVelLat
+                        requestSync()
+                        return
                     }
-
-                    const instVelLon = Math.max(
-                        -MAX_DRAG_VEL_DEG,
-                        Math.min(MAX_DRAG_VEL_DEG, dLon / dt),
-                    )
-                    const instVelLat = Math.max(
-                        -MAX_DRAG_VEL_DEG,
-                        Math.min(MAX_DRAG_VEL_DEG, dLat / dt),
-                    )
-                    s.velLon = s.velLon * 0.35 + instVelLon * 0.65
-                    s.velLat = s.velLat * 0.35 + instVelLat * 0.65
-                    requestSync()
-                    return
                 }
             }
 
-            if (e.pointerType === "touch") return
+            if (e.pointerType === "touch" || activePointerId !== null) return
             const hit = hitTestCluster(s.lastClusters, px, py)
             updateCursor(hit)
             const nextPrimary = hit?.primaryCode ?? null
             if (nextPrimary !== s.hoveredPrimary) {
                 s.hoveredPrimary = nextPrimary
                 if (hit) {
-                    setTooltip({
+                    s.hoverX = hit.x
+                    s.hoverY = hit.y
+                    setHoverAnchor({
                         primaryCode: hit.primaryCode,
+                        codes: hit.members.map((m) => m.code),
                         x: hit.x,
                         y: hit.y,
                         cardWidth: s.width,
-                        members: hit.members.map((m) => ({
-                            code: m.code,
-                            online: m.online,
-                            total: m.total,
-                        })),
                     })
                 } else {
-                    setTooltip(null)
+                    setHoverAnchor(null)
                 }
                 requestSync()
             }
@@ -792,6 +894,7 @@ export default function GlobeCard({
             if (activePointerId !== e.pointerId) return
             const wasDrag = movedBeyondSlop
             if (captured) {
+                captured = false
                 try {
                     canvas.releasePointerCapture(e.pointerId)
                 } catch {
@@ -800,7 +903,6 @@ export default function GlobeCard({
             }
             activePointerId = null
             movedBeyondSlop = false
-            captured = false
 
             if (wasDrag) {
                 s.dragging = false
@@ -827,9 +929,12 @@ export default function GlobeCard({
 
         const onPointerUp = (e: PointerEvent) => finishPointer(e, true)
         const onPointerCancel = (e: PointerEvent) => finishPointer(e, false)
+        const onLostPointerCapture = () => abortPointer()
+        const onContextMenu = () => abortPointer()
         const onPointerLeave = (e: PointerEvent) => {
             if (activePointerId === null && e.pointerType !== "touch") {
                 clearHover()
+                requestSync()
             }
         }
 
@@ -837,7 +942,10 @@ export default function GlobeCard({
         canvas.addEventListener("pointermove", onPointerMove)
         canvas.addEventListener("pointerup", onPointerUp)
         canvas.addEventListener("pointercancel", onPointerCancel)
+        canvas.addEventListener("lostpointercapture", onLostPointerCapture)
+        canvas.addEventListener("contextmenu", onContextMenu)
         canvas.addEventListener("pointerleave", onPointerLeave)
+        window.addEventListener("blur", abortPointer)
 
         requestSync()
 
@@ -851,9 +959,26 @@ export default function GlobeCard({
             canvas.removeEventListener("pointermove", onPointerMove)
             canvas.removeEventListener("pointerup", onPointerUp)
             canvas.removeEventListener("pointercancel", onPointerCancel)
+            canvas.removeEventListener("lostpointercapture", onLostPointerCapture)
+            canvas.removeEventListener("contextmenu", onContextMenu)
             canvas.removeEventListener("pointerleave", onPointerLeave)
+            window.removeEventListener("blur", abortPointer)
         }
     }, [])
+
+    useEffect(() => {
+        const s = runtimeRef.current
+        if (!s || !hoverChannel) return
+        s.hoveredRegion = hoverChannel.get()
+        s.requestSync()
+        return hoverChannel.subscribe(() => {
+            const next = hoverChannel.get()
+            if (s.hoveredRegion !== next) {
+                s.hoveredRegion = next
+                s.requestSync()
+            }
+        })
+    }, [hoverChannel])
 
     useEffect(() => {
         const s = runtimeRef.current
@@ -864,69 +989,69 @@ export default function GlobeCard({
         s.requestSync()
     }, [mode])
 
+    // Reposition camera ONLY when pickedRegion or the set of mapped region codes changes;
+    // live online/total count updates only trigger a canvas repaint.
     useEffect(() => {
         const s = runtimeRef.current
         if (!s) return
 
         const pickedChanged = s.prevPicked !== pickedRegion
+        const codesChanged = s.prevCodesKey !== regionCodesKey
         s.prevPicked = pickedRegion
+        s.prevCodesKey = regionCodesKey
 
-        if (!s.initializedCamera && markerInputs.length > 0) {
-            s.initializedCamera = true
-            if (pickedRegion && REGION_COORDS[pickedRegion]) {
-                ;[s.camLat, s.camLon] = REGION_COORDS[pickedRegion]
-            } else {
-                const center = weightedCameraCenter(markerInputs)
-                s.camLat = center.lat
-                s.camLon = center.lon
-            }
-        }
-
-        if (pickedChanged) {
-            s.userDraggedOnPick = false
+        if (pickedChanged || codesChanged) {
+            s.userDragged = false
             s.velLat = 0
             s.velLon = 0
-            if (pickedRegion && REGION_COORDS[pickedRegion]) {
-                const [tLat, tLon] = REGION_COORDS[pickedRegion]
-                if (s.reducedMotion) {
-                    s.camLat = tLat
-                    s.camLon = tLon
-                    s.flyTarget = null
-                } else {
-                    s.flyTarget = { lat: tLat, lon: tLon }
-                }
+            s.clearHover()
+
+            const target = resolveCameraTarget(pickedRegion, weightedCenter)
+            if (s.reducedMotion || (!pickedChanged && !s.initializedCamera)) {
+                s.camLat = target.lat
+                s.camLon = target.lon
+                s.flyTarget = null
+            } else if (pickedRegion && REGION_COORDS[pickedRegion]) {
+                s.flyTarget = target
             } else {
                 s.flyTarget = null
-                if (s.reducedMotion) {
-                    const center = weightedCameraCenter(markerInputs)
-                    s.camLat = center.lat
-                    s.camLon = center.lon
-                }
             }
-        } else if (pickedRegion === null && s.reducedMotion && !s.userDraggedOnPick) {
-            const center = weightedCameraCenter(markerInputs)
-            s.camLat = center.lat
-            s.camLon = center.lon
-        }
-
-        s.camLat = Math.max(-MAX_DRAG_LAT_DEG, Math.min(MAX_DRAG_LAT_DEG, s.camLat))
-        if (s.pickedRegion === null && s.reducedMotion && !s.userDraggedOnPick) {
-            s.camLat = Math.max(-MAX_AUTO_LAT_DEG, Math.min(MAX_AUTO_LAT_DEG, s.camLat))
+            s.initializedCamera = preparedMarkers.length > 0
         }
 
         s.requestSync()
-    }, [pickedRegion, markerInputs, hoveredRegion, fed, interactive])
+    }, [pickedRegion, regionCodesKey, preparedMarkers, weightedCenter, fed, interactive])
+
+    const tooltipRows = useMemo(() => {
+        if (!hoverAnchor) return []
+        return hoverAnchor.codes
+            .map((code) => ({
+                code,
+                online: onlineByRegion[code] ?? 0,
+                total: regionTotalsMap.get(code) ?? 0,
+            }))
+            .filter((row) => row.total > 0)
+    }, [hoverAnchor, onlineByRegion, regionTotalsMap])
 
     const tooltipStyle = useMemo(() => {
-        if (!tooltip) return undefined
-        const clampedX = Math.max(72, Math.min(Math.max(72, tooltip.cardWidth - 72), tooltip.x))
-        const placeBelow = tooltip.y < 52
+        if (!hoverAnchor) return undefined
+        const clampedX = Math.max(
+            TOOLTIP_HALF_WIDTH_CLAMP_PX,
+            Math.min(
+                Math.max(
+                    TOOLTIP_HALF_WIDTH_CLAMP_PX,
+                    hoverAnchor.cardWidth - TOOLTIP_HALF_WIDTH_CLAMP_PX,
+                ),
+                hoverAnchor.x,
+            ),
+        )
+        const placeBelow = hoverAnchor.y < TOOLTIP_FLIP_TOP_PX
         return {
             left: `${clampedX}px`,
-            top: `${placeBelow ? tooltip.y + 14 : tooltip.y - 12}px`,
+            top: `${placeBelow ? hoverAnchor.y + TOOLTIP_OFFSET_BELOW_PX : hoverAnchor.y - TOOLTIP_OFFSET_ABOVE_PX}px`,
             transform: placeBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
         } as const
-    }, [tooltip])
+    }, [hoverAnchor])
 
     return (
         <div
@@ -943,9 +1068,9 @@ export default function GlobeCard({
             <span ref={probeRef} className="sr-only" aria-hidden="true" />
             <canvas ref={backdropRef} className="globe-backdrop" aria-hidden="true" />
             <canvas ref={canvasRef} className="globe-canvas" role="img" aria-label={summaryLabel} />
-            {tooltip && (
+            {tooltipRows.length > 0 && (
                 <div className="globe-tooltip" style={tooltipStyle} role="tooltip">
-                    {tooltip.members.map((m) => (
+                    {tooltipRows.map((m) => (
                         <div
                             key={m.code}
                             className="globe-tooltip-row"

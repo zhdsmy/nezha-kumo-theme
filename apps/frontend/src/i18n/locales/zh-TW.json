@@ -26,6 +26,8 @@
         "nodes": "線上節點",
         "bandwidth": "即時頻寬",
         "regions": "地區分佈",
+        "regionItem": "{{region}} {{online}}/{{total}} 線上",
+        "regionSelected": "目前選取：{{region}}",
         "cost": "每月費用",
         "costYear": "每年費用",
         "actualCost": "每月成本",

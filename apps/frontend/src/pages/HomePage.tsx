@@ -11,6 +11,7 @@ import {
     useStore,
     useVisibleNodes,
 } from "@/app/store"
+import type { RegionHoverChannel } from "@/components/GlobeCard"
 import { RegionFlag } from "@/components/RegionFlag"
 import { useBilling } from "@/components/billing"
 import { Meter, NoData, PageFootnote, Spark, Status, Tile } from "@/components/ui"
@@ -52,6 +53,7 @@ import {
     XIcon,
 } from "@phosphor-icons/react"
 import {
+    Component,
     type ReactNode,
     Suspense,
     lazy,
@@ -65,6 +67,22 @@ import {
 import { useTranslation } from "react-i18next"
 
 const GlobeCard = lazy(() => import("@/components/GlobeCard"))
+
+class GlobeBoundary extends Component<
+    { onError: () => void; children: ReactNode },
+    { failed: boolean }
+> {
+    state = { failed: false }
+    static getDerivedStateFromError() {
+        return { failed: true }
+    }
+    componentDidCatch() {
+        this.props.onError()
+    }
+    render() {
+        return this.state.failed ? null : this.props.children
+    }
+}
 
 function readPreference<T>(key: string, fallback: T): T {
     try {
@@ -323,21 +341,31 @@ export function HomePage() {
     const regions = useMemo(() => regionCounts(listed), [listed])
     const offerRegions = settings.showRegions && regions.length > 1
     const pickedRegion = resolveRegion(rawRegion, regions, settings.showRegions)
+    const [globeFailed, setGlobeFailed] = useState(false)
+    const onGlobeError = useCallback(() => setGlobeFailed(true), [])
     const hasGlobe = useMemo(
         () =>
+            !globeFailed &&
             settings.showOverview &&
             settings.showRegions &&
             regions.some(([code]) => GLOBE_CODES.has(code)),
-        [settings.showOverview, settings.showRegions, regions],
+        [globeFailed, settings.showOverview, settings.showRegions, regions],
     )
+    const prevOnlineRef = useRef<Record<string, number>>({})
     const onlineByRegion = useMemo(() => {
-        if (!hasGlobe) return {}
+        if (!hasGlobe) return prevOnlineRef.current
         const counts: Record<string, number> = {}
         for (const n of listed) {
             if (n.region && snapshots[n.id]?.online) {
                 counts[n.region] = (counts[n.region] ?? 0) + 1
             }
         }
+        const prev = prevOnlineRef.current
+        const keys = Object.keys(counts)
+        if (keys.length === Object.keys(prev).length && keys.every((k) => prev[k] === counts[k])) {
+            return prev
+        }
+        prevOnlineRef.current = counts
         return counts
     }, [hasGlobe, listed, snapshots])
     const selectRegion = useCallback(
@@ -352,7 +380,28 @@ export function HomePage() {
         },
         [search, groups],
     )
-    const [hoveredRegion, setHoveredRegion] = useState<string | null>(null)
+    const hoverChannel = useMemo<RegionHoverChannel>(() => {
+        let current: string | null = null
+        const listeners = new Set<() => void>()
+        return {
+            get: () => current,
+            set: (next) => {
+                if (current === next) return
+                current = next
+                listeners.forEach((fn) => fn())
+            },
+            subscribe: (fn) => {
+                listeners.add(fn)
+                return () => listeners.delete(fn)
+            },
+        }
+    }, [])
+    useEffect(() => {
+        const active = hoverChannel.get()
+        if (!offerRegions || (active && !regions.some(([code]) => code === active))) {
+            hoverChannel.set(null)
+        }
+    }, [offerRegions, regions, hoverChannel])
     const [view, setView] = useState<View>(() =>
         readPreference<string>("nkt:view", "cards") === "compact" ? "compact" : "cards",
     )
@@ -673,29 +722,31 @@ export function HomePage() {
                         <Spark buckets={sparks.cpu} />
                     </Tile>
                     {hasGlobe && (
-                        <Suspense
-                            fallback={
-                                <div
-                                    className="globe-card"
-                                    data-globe-placeholder=""
-                                    aria-hidden="true"
-                                >
-                                    <div className="globe-heading">
-                                        <p className="tile-label">{t("overview.regions")}</p>
+                        <GlobeBoundary onError={onGlobeError}>
+                            <Suspense
+                                fallback={
+                                    <div
+                                        className="globe-card"
+                                        data-globe-placeholder=""
+                                        aria-hidden="true"
+                                    >
+                                        <div className="globe-heading">
+                                            <p className="tile-label">{t("overview.regions")}</p>
+                                        </div>
                                     </div>
-                                </div>
-                            }
-                        >
-                            <GlobeCard
-                                regions={regions}
-                                onlineByRegion={onlineByRegion}
-                                fed={fed}
-                                pickedRegion={pickedRegion}
-                                hoveredRegion={hoveredRegion}
-                                interactive={offerRegions}
-                                onSelectRegion={selectRegion}
-                            />
-                        </Suspense>
+                                }
+                            >
+                                <GlobeCard
+                                    regions={regions}
+                                    onlineByRegion={onlineByRegion}
+                                    fed={fed}
+                                    pickedRegion={pickedRegion}
+                                    hoverChannel={hoverChannel}
+                                    interactive={offerRegions}
+                                    onSelectRegion={selectRegion}
+                                />
+                            </Suspense>
+                        </GlobeBoundary>
                     )}
                 </section>
             )}
@@ -879,13 +930,15 @@ export function HomePage() {
                                             title={regionName(code, i18n.language)}
                                             onPointerEnter={(e) => {
                                                 if (e.pointerType === "mouse")
-                                                    setHoveredRegion(code)
+                                                    hoverChannel.set(code)
                                             }}
                                             onPointerLeave={(e) => {
-                                                if (e.pointerType === "mouse")
-                                                    setHoveredRegion((prev) =>
-                                                        prev === code ? null : prev,
-                                                    )
+                                                if (
+                                                    e.pointerType === "mouse" &&
+                                                    hoverChannel.get() === code
+                                                ) {
+                                                    hoverChannel.set(null)
+                                                }
                                             }}
                                         >
                                             <RegionFlag code={code} />

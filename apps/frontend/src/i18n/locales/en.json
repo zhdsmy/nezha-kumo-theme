@@ -29,6 +29,8 @@
         "nodes": "Nodes online",
         "bandwidth": "Bandwidth",
         "regions": "Regions",
+        "regionItem": "{{region}} {{online}}/{{total}} online",
+        "regionSelected": "Selected: {{region}}",
         "cost": "Monthly fees",
         "costYear": "Yearly fees",
         "actualCost": "Monthly cost",

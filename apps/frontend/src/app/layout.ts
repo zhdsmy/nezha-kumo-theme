@@ -73,6 +73,7 @@ ${FT} td,${FT} th { vertical-align:middle; overflow-wrap:anywhere; }
 @container (min-width:${GLOBE_SIDE_BY_SIDE}px) {
  .metric-grid[data-has-globe] { grid-template-columns:repeat(2,minmax(0,1fr)) minmax(236px,1.15fr); }
  .metric-grid[data-has-globe] > .globe-card { grid-column:3; grid-row:1/3; height:auto; min-height:0; }
+ .metric-grid[data-has-globe] + .servers-section { margin-top:32px; }
 }
 @media (min-width:${BREAKPOINTS.wide}px) {
  .metric-grid:not([data-has-globe]) { grid-template-columns:repeat(4,minmax(0,1fr)); }
