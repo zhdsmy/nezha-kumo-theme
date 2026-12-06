@@ -267,6 +267,90 @@
     z-index: 1;
     padding: 10px 12px 0;
 }
+.globe-card {
+    --globe-ocean-inner: color-mix(
+        in oklch,
+        var(--color-kumo-recessed) 92%,
+        var(--color-kumo-base)
+    );
+    --globe-ocean-outer: var(--color-kumo-tint);
+    --globe-halo-inner: color-mix(in oklch, var(--color-kumo-brand) 9%, transparent);
+    --globe-halo-outer: color-mix(in oklch, var(--color-kumo-brand) 0%, transparent);
+    --globe-limb-inner: color-mix(in oklch, var(--color-kumo-shadow-edge) 0%, transparent);
+    --globe-limb-outer: light-dark(
+        var(--color-kumo-shadow-edge),
+        color-mix(in oklch, var(--color-kumo-canvas) 72%, transparent)
+    );
+    position: relative;
+    grid-column: 1 / -1;
+    height: 252px;
+    min-width: 0;
+    background: var(--color-kumo-base);
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 8px;
+}
+.globe-heading {
+    position: relative;
+    z-index: 1;
+    padding: 10px 12px 0;
+    pointer-events: none;
+}
+.globe-backdrop,
+.globe-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 7px;
+}
+.globe-backdrop {
+    pointer-events: none;
+}
+.globe-canvas {
+    contain: paint;
+    will-change: transform;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.globe-tooltip {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: max-content;
+    max-width: calc(100% - 16px);
+    padding: 6px 10px;
+    background: var(--color-kumo-overlay);
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px var(--color-kumo-shadow-drop);
+    color: var(--text-color-kumo-default);
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
+}
+.globe-tooltip-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+.globe-tooltip-row[data-active="true"] .globe-tooltip-name {
+    font-weight: 600;
+    color: var(--text-color-kumo-strong);
+}
+.globe-tooltip-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.globe-tooltip-count {
+    margin-left: auto;
+    padding-left: 6px;
+    color: var(--text-color-kumo-subtle);
+}
 .tile-label {
     overflow: hidden;
     text-overflow: ellipsis;

@@ -33,6 +33,7 @@ import {
     formatUsage,
     ratio,
 } from "@/core/format"
+import { GLOBE_CODES } from "@/core/globe.manifest"
 import { recentBuckets } from "@/core/live"
 import type { NodeInfo, Snapshot } from "@/core/model"
 import { regionName, stripFlag } from "@/core/region"
@@ -50,8 +51,20 @@ import {
     SquaresFourIcon,
     XIcon,
 } from "@phosphor-icons/react"
-import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from "react"
+import {
+    type ReactNode,
+    Suspense,
+    lazy,
+    memo,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react"
 import { useTranslation } from "react-i18next"
+
+const GlobeCard = lazy(() => import("@/components/GlobeCard"))
 
 function readPreference<T>(key: string, fallback: T): T {
     try {
@@ -310,6 +323,36 @@ export function HomePage() {
     const regions = useMemo(() => regionCounts(listed), [listed])
     const offerRegions = settings.showRegions && regions.length > 1
     const pickedRegion = resolveRegion(rawRegion, regions, settings.showRegions)
+    const hasGlobe = useMemo(
+        () =>
+            settings.showOverview &&
+            settings.showRegions &&
+            regions.some(([code]) => GLOBE_CODES.has(code)),
+        [settings.showOverview, settings.showRegions, regions],
+    )
+    const onlineByRegion = useMemo(() => {
+        if (!hasGlobe) return {}
+        const counts: Record<string, number> = {}
+        for (const n of listed) {
+            if (n.region && snapshots[n.id]?.online) {
+                counts[n.region] = (counts[n.region] ?? 0) + 1
+            }
+        }
+        return counts
+    }, [hasGlobe, listed, snapshots])
+    const selectRegion = useCallback(
+        (nextRegion: string | null) => {
+            navigate(
+                `/${serializeFilterQuery(search, {
+                    groups,
+                    region: nextRegion === "all" ? null : nextRegion,
+                })}`,
+                { replace: true },
+            )
+        },
+        [search, groups],
+    )
+    const [hoveredRegion, setHoveredRegion] = useState<string | null>(null)
     const [view, setView] = useState<View>(() =>
         readPreference<string>("nkt:view", "cards") === "compact" ? "compact" : "cards",
     )
@@ -576,7 +619,11 @@ export function HomePage() {
             }
         >
             {settings.showOverview && (
-                <section className="metric-grid" aria-label={t("ui.overview")}>
+                <section
+                    className="metric-grid"
+                    data-has-globe={hasGlobe ? "true" : undefined}
+                    aria-label={t("ui.overview")}
+                >
                     <Tile
                         label={t("overview.nodes")}
                         value={
@@ -625,6 +672,31 @@ export function HomePage() {
                     >
                         <Spark buckets={sparks.cpu} />
                     </Tile>
+                    {hasGlobe && (
+                        <Suspense
+                            fallback={
+                                <div
+                                    className="globe-card"
+                                    data-globe-placeholder=""
+                                    aria-hidden="true"
+                                >
+                                    <div className="globe-heading">
+                                        <p className="tile-label">{t("overview.regions")}</p>
+                                    </div>
+                                </div>
+                            }
+                        >
+                            <GlobeCard
+                                regions={regions}
+                                onlineByRegion={onlineByRegion}
+                                fed={fed}
+                                pickedRegion={pickedRegion}
+                                hoveredRegion={hoveredRegion}
+                                interactive={offerRegions}
+                                onSelectRegion={selectRegion}
+                            />
+                        </Suspense>
+                    )}
                 </section>
             )}
             <section className="servers-section" aria-label={t("ui.servers")}>
@@ -786,15 +858,7 @@ export function HomePage() {
                             className="region-tabs"
                             labels={uiLabels("tabs")}
                             value={pickedRegion ?? "all"}
-                            onValueChange={(v) =>
-                                navigate(
-                                    `/${serializeFilterQuery(search, {
-                                        groups,
-                                        region: v === "all" ? null : v,
-                                    })}`,
-                                    { replace: true },
-                                )
-                            }
+                            onValueChange={selectRegion}
                             tabs={[
                                 {
                                     value: "all",
@@ -813,6 +877,16 @@ export function HomePage() {
                                         <span
                                             className="region-tab-inner"
                                             title={regionName(code, i18n.language)}
+                                            onPointerEnter={(e) => {
+                                                if (e.pointerType === "mouse")
+                                                    setHoveredRegion(code)
+                                            }}
+                                            onPointerLeave={(e) => {
+                                                if (e.pointerType === "mouse")
+                                                    setHoveredRegion((prev) =>
+                                                        prev === code ? null : prev,
+                                                    )
+                                            }}
                                         >
                                             <RegionFlag code={code} />
                                             <span className="region-code">{code}</span>

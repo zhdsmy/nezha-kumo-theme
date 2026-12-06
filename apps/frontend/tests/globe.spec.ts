@@ -1,0 +1,467 @@
+import { type Page, expect, test } from "@playwright/test"
+
+import {
+    REGION_COORDS,
+    type RegionMarkerInput,
+    clusterMarkers,
+    computeSphereMetrics,
+    prepareCamera,
+    weightedCameraCenter,
+} from "../src/core/globe-math"
+import frameFixture from "./fixtures/nezha-frame.json" with { type: "json" }
+import { mockNezha } from "./mock"
+
+declare global {
+    interface Window {
+        __nktRafCount?: number
+    }
+}
+
+function markerPointOnCanvas(
+    regions: readonly [string, number][],
+    width: number,
+    height: number,
+    pickedRegion: string | null,
+    targetCode: string,
+) {
+    const inputs: RegionMarkerInput[] = regions
+        .filter(([code]) => code in REGION_COORDS)
+        .map(([code, total]) => ({
+            code,
+            total,
+            online: total,
+            lat: REGION_COORDS[code][0],
+            lon: REGION_COORDS[code][1],
+        }))
+    const camTarget =
+        pickedRegion && REGION_COORDS[pickedRegion]
+            ? { lat: REGION_COORDS[pickedRegion][0], lon: REGION_COORDS[pickedRegion][1] }
+            : weightedCameraCenter(inputs)
+    const cam = prepareCamera(camTarget.lat, camTarget.lon)
+    const { cx, cy, radius } = computeSphereMetrics(width, height)
+    const clusters = clusterMarkers(inputs, cam, cx, cy, radius, pickedRegion)
+    const found = clusters.find((c) => c.members.some((m) => m.code === targetCode))
+    if (!found) throw new Error(`Marker ${targetCode} not visible on front hemisphere`)
+    return { x: found.x, y: found.y }
+}
+
+async function measureOverview(page: Page) {
+    return page.evaluate(() => {
+        const grid = document.querySelector<HTMLElement>(".metric-grid")!
+        const tiles = Array.from(grid.querySelectorAll<HTMLElement>(".metric-tile")).map((el) => {
+            const r = el.getBoundingClientRect()
+            return {
+                left: r.left,
+                right: r.right,
+                top: r.top,
+                bottom: r.bottom,
+                width: r.width,
+                height: r.height,
+            }
+        })
+        const globeEl = grid.querySelector<HTMLElement>(".globe-card")
+        const g = globeEl?.getBoundingClientRect()
+        const gr = grid.getBoundingClientRect()
+        const main = document.querySelector<HTMLElement>(".nk-main")!
+        return {
+            mainWidth: main.getBoundingClientRect().width,
+            grid: { left: gr.left, right: gr.right, top: gr.top, bottom: gr.bottom },
+            tiles,
+            globe: g
+                ? {
+                      left: g.left,
+                      right: g.right,
+                      top: g.top,
+                      bottom: g.bottom,
+                      width: g.width,
+                      height: g.height,
+                      diameter: Number(globeEl!.dataset.globeDiameter ?? 0),
+                  }
+                : null,
+            docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+            mainOverflow: main.scrollWidth > main.clientWidth,
+        }
+    })
+}
+
+function assertAlignedGeometry(m: Awaited<ReturnType<typeof measureOverview>>, width: number) {
+    expect(m.docOverflow, `doc overflow at ${width}`).toBe(false)
+    expect(m.mainOverflow, `main overflow at ${width}`).toBe(false)
+    expect(m.tiles).toHaveLength(4)
+    expect(m.globe, `globe present at ${width}`).not.toBeNull()
+
+    const [t0, t1, t2, t3] = m.tiles
+    const g = m.globe!
+
+    // 2x2 tile grid internal spacing = 12px and aligned edges
+    expect(Math.abs(t0.top - t1.top)).toBeLessThanOrEqual(1)
+    expect(Math.abs(t2.top - t3.top)).toBeLessThanOrEqual(1)
+    expect(Math.abs(t1.left - t0.right - 12)).toBeLessThanOrEqual(1)
+    expect(Math.abs(t3.left - t2.right - 12)).toBeLessThanOrEqual(1)
+    expect(Math.abs(t2.top - t0.bottom - 12)).toBeLessThanOrEqual(1)
+
+    if (m.mainWidth >= 640) {
+        // Side-by-side: 2x2 tiles on left, globe spans 2 rows on right
+        expect(Math.abs(g.top - t0.top), `side-by-side top at ${width}`).toBeLessThanOrEqual(1)
+        expect(
+            Math.abs(g.bottom - t2.bottom),
+            `side-by-side bottom at ${width}`,
+        ).toBeLessThanOrEqual(1)
+        expect(
+            Math.abs(g.left - t1.right - 12),
+            `side-by-side gap at ${width}`,
+        ).toBeLessThanOrEqual(1)
+        expect(
+            Math.abs(g.right - m.grid.right),
+            `side-by-side right at ${width}`,
+        ).toBeLessThanOrEqual(1)
+    } else {
+        // Stacked: 2x2 tiles on top, globe full-width below
+        expect(Math.abs(g.left - t0.left), `stacked left at ${width}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(g.right - t1.right), `stacked right at ${width}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(g.top - t2.bottom - 12), `stacked gap at ${width}`).toBeLessThanOrEqual(1)
+        if (width < 500) {
+            expect(g.diameter).toBeGreaterThanOrEqual(240)
+            expect(g.diameter).toBeLessThanOrEqual(300)
+        }
+    }
+}
+
+test.describe("overview dot-matrix globe", () => {
+    test("syncs tab <-> globe selection, filters via marker click/toggle, coexists with ?group=, and renders tooltip", async ({
+        page,
+    }) => {
+        await mockNezha(page)
+        await page.addInitScript(() => localStorage.setItem("nkt:language", "en"))
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.goto("/")
+
+        const globeCard = page.locator(".globe-card")
+        const canvas = globeCard.locator("canvas.globe-canvas")
+        await expect(canvas).toBeVisible()
+        await expect(globeCard).toHaveAttribute("data-selected-region", "all")
+        await expect(globeCard).toHaveAttribute("data-interactive", "true")
+        await expect(canvas).toHaveAttribute(
+            "aria-label",
+            /China.*6.*Hong Kong.*6.*United States 5.*Brazil 1.*Japan 1/,
+        )
+
+        const regionTabs = page.locator(".region-tabs")
+
+        // 1. Clicking region tab updates URL and syncs globe data-selected-region
+        await regionTabs.getByRole("tab", { name: /HK/ }).click()
+        await expect(page).toHaveURL(/\/\?region=HK$/)
+        await expect(globeCard).toHaveAttribute("data-selected-region", "HK")
+        await expect(page.locator("[data-server]")).toHaveCount(6)
+
+        // 2. Clicking the selected HK marker (centered under reduced motion) toggles back to All
+        const box = (await canvas.boundingBox())!
+        const allRegions: [string, number][] = [
+            ["CN", 6],
+            ["HK", 6],
+            ["US", 5],
+            ["BR", 1],
+            ["JP", 1],
+        ]
+        const hkSelectedPos = markerPointOnCanvas(allRegions, box.width, box.height, "HK", "HK")
+        await canvas.click({ position: hkSelectedPos })
+        await expect(page).toHaveURL(/\/$/)
+        await expect(globeCard).toHaveAttribute("data-selected-region", "all")
+        await expect(page.locator("[data-server]")).toHaveCount(20)
+        await expect(regionTabs.getByRole("tab").first()).toHaveAttribute("aria-selected", "true")
+
+        // 3. Hovering CN marker shows flag + regionName + online/total tooltip; clicking selects CN
+        const cnAllPos = markerPointOnCanvas(allRegions, box.width, box.height, null, "CN")
+        await canvas.hover({ position: cnAllPos })
+        const tooltip = globeCard.locator(".globe-tooltip")
+        await expect(tooltip).toBeVisible()
+        await expect(tooltip.locator("img.region-flag")).toHaveAttribute("src", "/flags/cn.svg")
+        await expect(tooltip).toContainText("China")
+        await expect(tooltip).toContainText("6/6")
+
+        await canvas.click({ position: cnAllPos })
+        await expect(page).toHaveURL(/\/\?region=CN$/)
+        await expect(globeCard).toHaveAttribute("data-selected-region", "CN")
+        await expect(page.locator("[data-server]")).toHaveCount(6)
+        await expect(regionTabs.getByRole("tab", { name: /CN/ })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        )
+
+        // 4. Coexists with ?group= filter: pick group first, then click CN marker on globe
+        await page
+            .locator("nav a")
+            .filter({ has: page.locator('.nk-nav-label[title="🛜 宽带"]') })
+            .click()
+        await expect(page).toHaveURL(/\/\?group=/)
+        await expect(page.locator("[data-server]")).toHaveCount(2)
+
+        const groupBox = (await canvas.boundingBox())!
+        const broadbandRegions: [string, number][] = [
+            ["CN", 1],
+            ["HK", 1],
+        ]
+        const cnGroupAllPos = markerPointOnCanvas(
+            broadbandRegions,
+            groupBox.width,
+            groupBox.height,
+            null,
+            "CN",
+        )
+        await canvas.click({ position: cnGroupAllPos })
+        await expect(page).toHaveURL(/group=.*region=CN/)
+        await expect(globeCard).toHaveAttribute("data-selected-region", "CN")
+        await expect(page.locator("[data-server]")).toHaveCount(1)
+
+        // Toggle CN off via marker click while keeping ?group=
+        const cnGroupPickedPos = markerPointOnCanvas(
+            broadbandRegions,
+            groupBox.width,
+            groupBox.height,
+            "CN",
+            "CN",
+        )
+        await canvas.click({ position: cnGroupPickedPos })
+        await expect(page).toHaveURL(/\/\?group=/)
+        await expect(page).not.toHaveURL(/region=/)
+        await expect(page.locator("[data-server]")).toHaveCount(2)
+
+        // 5. Single-region group (offerRegions === false): globe stays visible, marker click does not filter
+        await page
+            .locator("nav a")
+            .filter({ has: page.locator('.nk-nav-label[title="🏠 HomeLab"]') })
+            .click()
+        await expect(page.locator(".region-tabs")).toHaveCount(0)
+        await expect(globeCard).toBeVisible()
+        await expect(globeCard).toHaveAttribute("data-interactive", "false")
+        const singleBox = (await canvas.boundingBox())!
+        const cnSinglePos = markerPointOnCanvas(
+            [["CN", 3]],
+            singleBox.width,
+            singleBox.height,
+            null,
+            "CN",
+        )
+        await canvas.click({ position: cnSinglePos })
+        await expect(page).not.toHaveURL(/region=/)
+        await expect(page.locator("[data-server]")).toHaveCount(3)
+    })
+
+    test("aligns globe and tile grid across 375–1440, fold transitions, scrolled .nk-main, and matches no-globe baseline when showRegions is off", async ({
+        page,
+    }) => {
+        let showRegions = true
+        let stripCodes = false
+        await mockNezha(page)
+        await page.route("**/config.js", (route) =>
+            route.fulfill({
+                contentType: "application/javascript",
+                body: `window.NezhaKumoConfig = ${JSON.stringify({ showRegions })};`,
+            }),
+        )
+        await page.routeWebSocket("**/api/v1/ws/server", (ws) => {
+            const now = Date.now()
+            const servers = structuredClone(frameFixture.servers)
+            servers.forEach((s) => {
+                s.last_active = new Date(now).toISOString()
+                if (stripCodes) {
+                    s.country_code = ""
+                    s.name = s.name.replace(/^[\u{1F1E6}-\u{1F1FF}]{2}\s*/u, "")
+                }
+            })
+            ws.send(JSON.stringify({ now, servers }))
+        })
+
+        // 1. All 7 widths: 375, 393, 867, 952, 1024, 1280, 1440
+        await page.goto("/")
+        await expect(page.locator(".globe-canvas")).toBeVisible()
+
+        for (const width of [375, 393, 867, 952, 1024, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 900 })
+            await expect
+                .poll(async () => (await measureOverview(page)).globe?.diameter ?? 0)
+                .toBeGreaterThan(0)
+            const m = await measureOverview(page)
+            assertAlignedGeometry(m, width)
+        }
+
+        // 2. Geometry holds after scrolling .nk-main
+        await page.setViewportSize({ width: 1440, height: 640 })
+        await page.evaluate(() => {
+            document.querySelector<HTMLElement>(".nk-main")!.scrollTop = 140
+        })
+        expect(
+            await page.evaluate(() => document.querySelector<HTMLElement>(".nk-main")!.scrollTop),
+        ).toBeGreaterThan(0)
+        assertAlignedGeometry(await measureOverview(page), 1440)
+
+        // 3. Fold flow: fresh 375x667 vs fresh 952x670 vs 375x667 -> 952x670 -> 375x667 without reload
+        const trafficSub = page.locator(".metric-tile").nth(2).locator(".tile-sub")
+
+        await page.setViewportSize({ width: 952, height: 670 })
+        await page.goto("/")
+        await expect(page.locator(".globe-canvas")).toBeVisible()
+        await expect(trafficSub).toHaveText("Since local midnight")
+        const fresh952 = await measureOverview(page)
+
+        await page.setViewportSize({ width: 375, height: 667 })
+        await page.goto("/")
+        await expect(page.locator(".globe-canvas")).toBeVisible()
+        await expect(trafficSub).toHaveText("Since local midnight")
+        const fresh375 = await measureOverview(page)
+        assertAlignedGeometry(fresh375, 375)
+
+        await page.setViewportSize({ width: 952, height: 670 })
+        await expect
+            .poll(async () => (await measureOverview(page)).globe?.diameter)
+            .toBe(fresh952.globe!.diameter)
+        const unfolded952 = await measureOverview(page)
+        assertAlignedGeometry(unfolded952, 952)
+        expect(Math.abs(unfolded952.globe!.width - fresh952.globe!.width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(unfolded952.globe!.height - fresh952.globe!.height)).toBeLessThanOrEqual(1)
+        expect(Math.abs(unfolded952.tiles[0].width - fresh952.tiles[0].width)).toBeLessThanOrEqual(
+            1,
+        )
+
+        await page.setViewportSize({ width: 375, height: 667 })
+        await expect
+            .poll(async () => (await measureOverview(page)).globe?.diameter)
+            .toBe(fresh375.globe!.diameter)
+        const refolded375 = await measureOverview(page)
+        assertAlignedGeometry(refolded375, 375)
+        expect(Math.abs(refolded375.globe!.width - fresh375.globe!.width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(refolded375.globe!.height - fresh375.globe!.height)).toBeLessThanOrEqual(1)
+        expect(Math.abs(refolded375.tiles[0].width - fresh375.tiles[0].width)).toBeLessThanOrEqual(
+            1,
+        )
+
+        // 4. showRegions: false matches no-region-coords baseline pixel-for-pixel (4 cols at 1440)
+        showRegions = true
+        stripCodes = true
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.goto("/")
+        await expect(page.locator("[data-server]")).toHaveCount(20)
+        await expect(page.locator(".globe-card")).toHaveCount(0)
+        const noCoordsBaseline = await measureOverview(page)
+
+        showRegions = false
+        stripCodes = false
+        await page.reload()
+        await expect(page.locator("[data-server]")).toHaveCount(20)
+        await expect(page.locator(".globe-card")).toHaveCount(0)
+        const showRegionsOff = await measureOverview(page)
+
+        expect(showRegionsOff.tiles).toHaveLength(4)
+        // All 4 tiles in one row at 1440px
+        expect(
+            Math.abs(showRegionsOff.tiles[0].top - showRegionsOff.tiles[3].top),
+        ).toBeLessThanOrEqual(1)
+        for (let i = 0; i < 4; i++) {
+            expect(
+                Math.abs(showRegionsOff.tiles[i].left - noCoordsBaseline.tiles[i].left),
+            ).toBeLessThanOrEqual(1)
+            expect(
+                Math.abs(showRegionsOff.tiles[i].width - noCoordsBaseline.tiles[i].width),
+            ).toBeLessThanOrEqual(1)
+            expect(
+                Math.abs(showRegionsOff.tiles[i].height - noCoordsBaseline.tiles[i].height),
+            ).toBeLessThanOrEqual(1)
+        }
+    })
+
+    test("stops requestAnimationFrame under prefers-reduced-motion, when scrolled offscreen, and when tab is hidden", async ({
+        browser,
+        baseURL,
+    }) => {
+        const countRafScript = () => {
+            window.__nktRafCount = 0
+            const orig = window.requestAnimationFrame.bind(window)
+            window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+                window.__nktRafCount = (window.__nktRafCount ?? 0) + 1
+                return orig(cb)
+            }
+        }
+
+        // 1. Reduced motion: 0 continuous rAF over 3 seconds
+        const reducedCtx = await browser.newContext({
+            viewport: { width: 1440, height: 900 },
+            reducedMotion: "reduce",
+        })
+        const reducedPage = await reducedCtx.newPage()
+        try {
+            await reducedPage.addInitScript(countRafScript)
+            await mockNezha(reducedPage)
+            await reducedPage.goto(`${baseURL}/`)
+            await expect(reducedPage.locator(".globe-canvas")).toBeVisible()
+            await expect(reducedPage.locator(".globe-canvas")).toHaveCSS("touch-action", "pan-y")
+            await reducedPage.waitForTimeout(150)
+
+            const before3s = await reducedPage.evaluate(() => window.__nktRafCount ?? 0)
+            await reducedPage.waitForTimeout(3000)
+            const after3s = await reducedPage.evaluate(() => window.__nktRafCount ?? 0)
+            expect(after3s - before3s).toBe(0)
+        } finally {
+            await reducedCtx.close()
+        }
+
+        // 2. Normal motion: spins in view, stops when scrolled offscreen or document hidden
+        const motionCtx = await browser.newContext({
+            viewport: { width: 375, height: 600 },
+            reducedMotion: "no-preference",
+        })
+        const motionPage = await motionCtx.newPage()
+        try {
+            await motionPage.addInitScript(countRafScript)
+            await mockNezha(motionPage)
+            await motionPage.goto(`${baseURL}/`)
+            await expect(motionPage.locator(".globe-canvas")).toBeVisible()
+
+            const startCount = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            await motionPage.waitForTimeout(350)
+            const spinningCount = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            expect(spinningCount - startCount).toBeGreaterThan(5)
+
+            // Scroll .nk-main far down so .globe-card is completely offscreen
+            await motionPage.evaluate(() => {
+                const main = document.querySelector<HTMLElement>(".nk-main")!
+                main.scrollTop = main.scrollHeight
+            })
+            await expect
+                .poll(() =>
+                    motionPage.evaluate(
+                        () =>
+                            document.querySelector(".globe-card")!.getBoundingClientRect().bottom <
+                            0,
+                    ),
+                )
+                .toBe(true)
+            await motionPage.waitForTimeout(150)
+
+            const offStart = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            await motionPage.waitForTimeout(1000)
+            const offEnd = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            expect(offEnd - offStart).toBe(0)
+
+            // Scroll back into view, then mark tab hidden
+            await motionPage.evaluate(() => {
+                document.querySelector<HTMLElement>(".nk-main")!.scrollTop = 0
+            })
+            await motionPage.waitForTimeout(200)
+            await motionPage.evaluate(() => {
+                Object.defineProperty(document, "visibilityState", {
+                    value: "hidden",
+                    configurable: true,
+                })
+                document.dispatchEvent(new Event("visibilitychange"))
+            })
+            await motionPage.waitForTimeout(100)
+
+            const hidStart = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            await motionPage.waitForTimeout(1000)
+            const hidEnd = await motionPage.evaluate(() => window.__nktRafCount ?? 0)
+            expect(hidEnd - hidStart).toBe(0)
+        } finally {
+            await motionCtx.close()
+        }
+    })
+})

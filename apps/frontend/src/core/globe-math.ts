@@ -1,0 +1,455 @@
+import { LAND_HEIGHT, LAND_RLE_BASE64, LAND_WIDTH, REGION_COORDS_PACKED } from "./globe-data"
+
+export const DEG_TO_RAD = Math.PI / 180
+export const RAD_TO_DEG = 180 / Math.PI
+
+/** Back-face culling threshold in view space (+Z faces viewer). */
+export const CULL_Z = 0.02
+
+/** Number of quantized brightness/alpha buckets for batched dot rendering. */
+export const LIGHT_BUCKETS = 16
+
+/** Latitude band count for equal-latitude staggered dot sampling (~3.2° per band). */
+const LAT_BANDS = 56
+
+/** Camera latitude clamp during weighted auto-aim and user vertical drag. */
+export const MAX_AUTO_LAT_DEG = 45
+export const MAX_DRAG_LAT_DEG = 65
+
+/** Sphere padding inside the canvas short edge so rings and rim never clip. */
+export const SPHERE_PADDING_PX = 4
+
+/** Marker radius bounds and minimum edge-to-edge gap (px) before clustering. */
+export const MIN_MARKER_RADIUS_PX = 4.5
+export const MAX_MARKER_RADIUS_PX = 8.5
+export const MIN_MARKER_GAP_PX = 4
+
+// Normalized directional light vector (-0.42, +0.48, +0.77) from upper-left-front.
+const LIGHT_RAW_X = -0.42
+const LIGHT_RAW_Y = 0.48
+const LIGHT_RAW_Z = 0.77
+const LIGHT_LEN = Math.hypot(LIGHT_RAW_X, LIGHT_RAW_Y, LIGHT_RAW_Z)
+export const LIGHT_X = LIGHT_RAW_X / LIGHT_LEN
+export const LIGHT_Y = LIGHT_RAW_Y / LIGHT_LEN
+export const LIGHT_Z = LIGHT_RAW_Z / LIGHT_LEN
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+    const binary = atob(b64)
+    const out = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
+    return out
+}
+
+/** Decodes the varint-RLE 1-bit land mask (LAND_WIDTH × LAND_HEIGHT). */
+export function decodeLandMask(): Uint8Array {
+    const totalBits = LAND_WIDTH * LAND_HEIGHT
+    const bits = new Uint8Array((totalBits + 7) >> 3)
+    const src = decodeBase64Bytes(LAND_RLE_BASE64)
+    let bitIndex = 0
+    let value = 0
+    let run = 0
+    let shift = 0
+    for (let i = 0; i < src.length; i++) {
+        const byte = src[i]
+        run |= (byte & 0x7f) << shift
+        if (byte & 0x80) {
+            shift += 7
+            continue
+        }
+        if (value === 1) {
+            const end = Math.min(totalBits, bitIndex + run)
+            for (let p = bitIndex; p < end; p++) {
+                bits[p >> 3] |= 1 << (p & 7)
+            }
+        }
+        bitIndex += run
+        value ^= 1
+        run = 0
+        shift = 0
+    }
+    return bits
+}
+
+let cachedLandMask: Uint8Array | null = null
+
+export function getLandMask(): Uint8Array {
+    if (!cachedLandMask) cachedLandMask = decodeLandMask()
+    return cachedLandMask
+}
+
+/** Looks up whether geographic (lat, lon) in degrees falls on a land cell. */
+export function isLandAt(lat: number, lon: number, mask: Uint8Array = getLandMask()): boolean {
+    const row = Math.min(LAND_HEIGHT - 1, Math.max(0, Math.floor(((90 - lat) / 180) * LAND_HEIGHT)))
+    const normLon = ((((lon + 180) % 360) + 360) % 360) / 360
+    const col = Math.min(LAND_WIDTH - 1, Math.max(0, Math.floor(normLon * LAND_WIDTH)))
+    const idx = row * LAND_WIDTH + col
+    return ((mask[idx >> 3] >> (idx & 7)) & 1) === 1
+}
+
+function parseRegionCoords(packed: string): Readonly<Record<string, readonly [number, number]>> {
+    const out: Record<string, readonly [number, number]> = {}
+    for (const entry of packed.split(";")) {
+        if (!entry) continue
+        const colon = entry.indexOf(":")
+        const comma = entry.indexOf(",", colon + 1)
+        if (colon < 0 || comma < 0) continue
+        const code = entry.slice(0, colon)
+        const lat = Number(entry.slice(colon + 1, comma)) / 100
+        const lon = Number(entry.slice(comma + 1)) / 100
+        out[code] = [lat, lon]
+    }
+    return out
+}
+
+export const REGION_COORDS: Readonly<Record<string, readonly [lat: number, lon: number]>> =
+    /* @__PURE__ */ parseRegionCoords(REGION_COORDS_PACKED)
+
+/** Converts geographic (lat, lon) in degrees to a right-handed unit sphere vector (+Z at 0°N, 0°E). */
+export function latLonToVec3(lat: number, lon: number): [x: number, y: number, z: number] {
+    const phi = lat * DEG_TO_RAD
+    const lam = lon * DEG_TO_RAD
+    const cosPhi = Math.cos(phi)
+    return [cosPhi * Math.sin(lam), Math.sin(phi), cosPhi * Math.cos(lam)]
+}
+
+let cachedLandDots: Float32Array | null = null
+
+/**
+ * Generates unit-sphere vectors [x0, y0, z0, x1, y1, z1, ...] for equal-latitude
+ * staggered grid points that fall on land.
+ */
+export function getLandDots(): Float32Array {
+    if (cachedLandDots) return cachedLandDots
+    const mask = getLandMask()
+    const coords: number[] = []
+    for (let r = 0; r < LAT_BANDS; r++) {
+        const lat = -90 + ((r + 0.5) * 180) / LAT_BANDS
+        const cols = Math.max(6, Math.round(LAT_BANDS * 2 * Math.cos(lat * DEG_TO_RAD)))
+        const offset = (r & 1) * 0.5
+        for (let c = 0; c < cols; c++) {
+            const lon = -180 + ((c + offset) / cols) * 360
+            if (!isLandAt(lat, lon, mask)) continue
+            const [wx, wy, wz] = latLonToVec3(lat, lon)
+            coords.push(wx, wy, wz)
+        }
+    }
+    cachedLandDots = new Float32Array(coords)
+    return cachedLandDots
+}
+
+export interface CameraBasis {
+    lat: number
+    lon: number
+    sinLat: number
+    cosLat: number
+    sinLon: number
+    cosLon: number
+}
+
+export function prepareCamera(lat: number, lon: number): CameraBasis {
+    const phi = lat * DEG_TO_RAD
+    const lam = lon * DEG_TO_RAD
+    return {
+        lat,
+        lon,
+        sinLat: Math.sin(phi),
+        cosLat: Math.cos(phi),
+        sinLon: Math.sin(lam),
+        cosLon: Math.cos(lam),
+    }
+}
+
+/** Rotates a world unit vector into camera space where (cam.lat, cam.lon) maps to (0, 0, +1). */
+export function rotateVec3(
+    wx: number,
+    wy: number,
+    wz: number,
+    cam: CameraBasis,
+): [x: number, y: number, z: number] {
+    const x1 = wx * cam.cosLon - wz * cam.sinLon
+    const z1 = wx * cam.sinLon + wz * cam.cosLon
+    const y = wy * cam.cosLat - z1 * cam.sinLat
+    const z = wy * cam.sinLat + z1 * cam.cosLat
+    return [x1, y, z]
+}
+
+export interface ProjectedPoint {
+    x: number
+    y: number
+    z: number
+    vx: number
+    vy: number
+}
+
+/** Projects geographic (lat, lon) onto screen (cx, cy, radius), returning null if back-face culled. */
+export function projectLatLon(
+    lat: number,
+    lon: number,
+    cam: CameraBasis,
+    cx: number,
+    cy: number,
+    radius: number,
+): ProjectedPoint | null {
+    const [wx, wy, wz] = latLonToVec3(lat, lon)
+    const [vx, vy, z] = rotateVec3(wx, wy, wz, cam)
+    if (z <= CULL_Z) return null
+    return {
+        x: cx + vx * radius,
+        y: cy - vy * radius,
+        z,
+        vx,
+        vy,
+    }
+}
+
+/** Quantizes view-space normal (vx, vy, z) illumination + limb falloff into 0 .. LIGHT_BUCKETS-1. */
+export function dotLightBucket(vx: number, vy: number, z: number): number {
+    const ndotl = Math.max(0, vx * LIGHT_X + vy * LIGHT_Y + z * LIGHT_Z)
+    const t = Math.min(1, Math.max(0, (z - CULL_Z) / (0.36 - CULL_Z)))
+    const limb = t * t * (3 - 2 * t)
+    const brightness = limb * (0.24 + 0.76 * ndotl)
+    return Math.min(LIGHT_BUCKETS - 1, Math.max(0, Math.floor(brightness * LIGHT_BUCKETS)))
+}
+
+export interface SphereMetrics {
+    cx: number
+    cy: number
+    radius: number
+    diameter: number
+}
+
+/** Computes centered sphere geometry inside a canvas CSS box. */
+export function computeSphereMetrics(width: number, height: number): SphereMetrics {
+    const diameter = Math.max(0, Math.min(width, height) - SPHERE_PADDING_PX * 2)
+    return {
+        cx: width / 2,
+        cy: height / 2,
+        radius: diameter / 2,
+        diameter,
+    }
+}
+
+/** Wraps an angle in degrees into [-180, 180]. */
+export function wrapLon(deg: number): number {
+    const wrapped = ((((deg + 180) % 360) + 360) % 360) - 180
+    return wrapped === -180 && deg > 0 ? 180 : wrapped
+}
+
+/** Shortest signed longitude delta target - current in [-180, 180]. */
+export function shortestLonDelta(current: number, target: number): number {
+    return wrapLon(target - current)
+}
+
+/** Exact analytical step for a 1D critically damped spring x'' + 2ω x' + ω²(x - target) = 0. */
+export function stepCriticallyDamped(
+    pos: number,
+    vel: number,
+    target: number,
+    omega: number,
+    dt: number,
+): [nextPos: number, nextVel: number] {
+    const d = pos - target
+    const exp = Math.exp(-omega * dt)
+    const term = vel + omega * d
+    const nextD = (d + term * dt) * exp
+    const nextVel = (vel - omega * term * dt) * exp
+    return [target + nextD, nextVel]
+}
+
+/** Critically damped spring step along the shortest arc of longitude. */
+export function stepLongitudeSpring(
+    lon: number,
+    vel: number,
+    targetLon: number,
+    omega: number,
+    dt: number,
+): [nextLon: number, nextVel: number] {
+    const virtualTarget = lon + shortestLonDelta(lon, targetLon)
+    const [nextPos, nextVel] = stepCriticallyDamped(lon, vel, virtualTarget, omega, dt)
+    return [wrapLon(nextPos), nextVel]
+}
+
+export interface RegionMarkerInput {
+    code: string
+    total: number
+    online: number
+    lat: number
+    lon: number
+}
+
+/** Count-weighted camera center: clamped mean latitude and circular-mean longitude. */
+export function weightedCameraCenter(markers: readonly RegionMarkerInput[]): {
+    lat: number
+    lon: number
+} {
+    if (!markers.length) return { lat: 20, lon: 0 }
+    let weightSum = 0
+    let latSum = 0
+    let sinSum = 0
+    let cosSum = 0
+    for (const m of markers) {
+        const w = Math.max(1, m.total)
+        const lam = m.lon * DEG_TO_RAD
+        weightSum += w
+        latSum += m.lat * w
+        sinSum += Math.sin(lam) * w
+        cosSum += Math.cos(lam) * w
+    }
+    const rawLat = latSum / weightSum
+    const lat = Math.max(-MAX_AUTO_LAT_DEG, Math.min(MAX_AUTO_LAT_DEG, rawLat))
+    const lon =
+        Math.hypot(sinSum, cosSum) > 1e-6 ? Math.atan2(sinSum, cosSum) * RAD_TO_DEG : markers[0].lon
+    return { lat, lon: wrapLon(lon) }
+}
+
+/** Marker radius grows sub-linearly with server count and caps at MAX_MARKER_RADIUS_PX. */
+export function markerRadius(total: number): number {
+    return Math.min(
+        MAX_MARKER_RADIUS_PX,
+        MIN_MARKER_RADIUS_PX + Math.log2(Math.max(1, total)) * 1.15,
+    )
+}
+
+/** Deterministic per-region pulse phase in [0, 1) from its 2-letter code. */
+export function regionPulsePhase(code: string): number {
+    let h = 2166136261
+    for (let i = 0; i < code.length; i++) {
+        h ^= code.charCodeAt(i)
+        h = Math.imul(h, 16777619)
+    }
+    return ((h >>> 0) % 1000) / 1000
+}
+
+export interface ProjectedMarker extends RegionMarkerInput {
+    x: number
+    y: number
+    z: number
+    radius: number
+}
+
+export interface MarkerCluster {
+    /** Canonical primary code (members[0].code). */
+    primaryCode: string
+    /** Members ordered by total desc, code asc. */
+    members: ProjectedMarker[]
+    total: number
+    online: number
+    x: number
+    y: number
+    z: number
+    radius: number
+    phase: number
+    selected: boolean
+}
+
+function compareMembers(a: { total: number; code: string }, b: { total: number; code: string }) {
+    return b.total - a.total || a.code.localeCompare(b.code)
+}
+
+/**
+ * Projects front-facing markers and deterministically merges screen-overlapping markers
+ * so no two output clusters have center distance < rA + rB + MIN_MARKER_GAP_PX.
+ */
+export function clusterMarkers(
+    inputs: readonly RegionMarkerInput[],
+    cam: CameraBasis,
+    cx: number,
+    cy: number,
+    sphereRadius: number,
+    pickedRegion: string | null,
+): MarkerCluster[] {
+    const visible: ProjectedMarker[] = []
+    for (const m of inputs) {
+        const proj = projectLatLon(m.lat, m.lon, cam, cx, cy, sphereRadius)
+        if (!proj) continue
+        visible.push({
+            ...m,
+            x: proj.x,
+            y: proj.y,
+            z: proj.z,
+            radius: markerRadius(m.total),
+        })
+    }
+    visible.sort(compareMembers)
+
+    const clusters: MarkerCluster[] = visible.map((m) => ({
+        primaryCode: m.code,
+        members: [m],
+        total: m.total,
+        online: m.online,
+        x: m.x,
+        y: m.y,
+        z: m.z,
+        radius: m.radius,
+        phase: regionPulsePhase(m.code),
+        selected: pickedRegion !== null && m.code === pickedRegion,
+    }))
+
+    let merged = true
+    while (merged) {
+        merged = false
+        for (let i = 0; i < clusters.length && !merged; i++) {
+            const a = clusters[i]
+            for (let j = i + 1; j < clusters.length; j++) {
+                const b = clusters[j]
+                const minDist = a.radius + b.radius + MIN_MARKER_GAP_PX
+                if (Math.hypot(a.x - b.x, a.y - b.y) < minDist) {
+                    const nextTotal = a.total + b.total
+                    const members = [...a.members, ...b.members].sort(compareMembers)
+                    clusters[i] = {
+                        primaryCode: members[0].code,
+                        members,
+                        total: nextTotal,
+                        online: a.online + b.online,
+                        x: (a.x * a.total + b.x * b.total) / nextTotal,
+                        y: (a.y * a.total + b.y * b.total) / nextTotal,
+                        z: (a.z * a.total + b.z * b.total) / nextTotal,
+                        radius: markerRadius(nextTotal),
+                        phase: regionPulsePhase(members[0].code),
+                        selected:
+                            pickedRegion !== null && members.some((m) => m.code === pickedRegion),
+                    }
+                    clusters.splice(j, 1)
+                    merged = true
+                    break
+                }
+            }
+        }
+    }
+
+    return clusters
+}
+
+/**
+ * Deterministic click target for a marker or merged cluster:
+ * - Single marker [A]: null/other -> A -> null ("all").
+ * - Multi-member cluster [A, B, ...]: null/outside -> A -> B -> ... -> null ("all").
+ */
+export function nextRegionOnClusterClick(
+    cluster: Pick<MarkerCluster, "members">,
+    pickedRegion: string | null,
+): string | null {
+    const idx = pickedRegion ? cluster.members.findIndex((m) => m.code === pickedRegion) : -1
+    if (idx < 0) return cluster.members[0]?.code ?? null
+    if (idx + 1 < cluster.members.length) return cluster.members[idx + 1].code
+    return null
+}
+
+/** Hit-tests pointer (px, py) in canvas CSS coordinates against visible clusters. */
+export function hitTestCluster(
+    clusters: readonly MarkerCluster[],
+    px: number,
+    py: number,
+): MarkerCluster | null {
+    let best: MarkerCluster | null = null
+    let bestDist = Infinity
+    for (const c of clusters) {
+        const hitRadius = Math.max(c.radius + 6, 12)
+        const d = Math.hypot(px - c.x, py - c.y)
+        if (d <= hitRadius && d < bestDist) {
+            best = c
+            bestDist = d
+        }
+    }
+    return best
+}

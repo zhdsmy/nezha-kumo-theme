@@ -383,9 +383,12 @@ test.describe("Layout polish (fe2)", () => {
         })
         expect(tileMetrics.gapToStroke).toBeGreaterThanOrEqual(14)
         expect(tileMetrics.sparkBottoms).toHaveLength(4)
-        for (const b of tileMetrics.sparkBottoms) {
-            expect(Math.abs(b - tileMetrics.sparkBottoms[0]!)).toBeLessThanOrEqual(1)
-        }
+        expect(
+            Math.abs(tileMetrics.sparkBottoms[1]! - tileMetrics.sparkBottoms[0]!),
+        ).toBeLessThanOrEqual(1)
+        expect(
+            Math.abs(tileMetrics.sparkBottoms[3]! - tileMetrics.sparkBottoms[2]!),
+        ).toBeLessThanOrEqual(1)
 
         const homeFootnote = page.locator(".page-footnote")
         await homeFootnote.scrollIntoViewIfNeeded()

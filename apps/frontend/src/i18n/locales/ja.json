@@ -25,6 +25,7 @@
     "overview": {
         "nodes": "オンラインのノード",
         "bandwidth": "帯域幅",
+        "regions": "地域分布",
         "cost": "月額料金",
         "costYear": "年額料金",
         "actualCost": "月額コスト",

@@ -25,6 +25,7 @@
     "overview": {
         "nodes": "在線節點",
         "bandwidth": "即時頻寬",
+        "regions": "地區分佈",
         "cost": "每月開支",
         "costYear": "每年開支",
         "actualCost": "每月實際開支",

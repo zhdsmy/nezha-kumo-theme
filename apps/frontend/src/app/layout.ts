@@ -11,6 +11,10 @@ const FLEET_COLUMNS = {
 // collapsing the sidebar (.nk-main >= 711 px) or widening to >= 880 px unlocks desktop layout.
 const CONTENT_WIDE = 880 - SHELL.sidebarWidth
 
+// Inline container width where the overview switches from stacked (2x2 tiles + bottom globe)
+// to side-by-side (2x2 tiles on the left + 2-row globe card on the right).
+const GLOBE_SIDE_BY_SIDE = 640
+
 const FT = ":is(.fleet-table,.fleet-table-skeleton)"
 
 export const responsive = `
@@ -32,7 +36,7 @@ ${FT} td,${FT} th { vertical-align:middle; overflow-wrap:anywhere; }
  @container (min-width:${CONTENT_WIDE}px) {
   .metric-tile { min-height:150px; }
   .tile-value { font-size:24px; line-height:30px; }
-  .tile-heading { padding:12px 16px 0; }
+  .tile-heading,.globe-heading { padding:12px 16px 0; }
   .hour-grid-rows { gap:3px; }
   .hour-grid-cell { height:10px; }
   .section-heading[data-search-open="true"] .sort-button { display:inline-flex; }
@@ -66,8 +70,12 @@ ${FT} td,${FT} th { vertical-align:middle; overflow-wrap:anywhere; }
  .chart-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .chart-grid > :last-child:nth-child(odd) { grid-column:1/-1; }
 }
+@container (min-width:${GLOBE_SIDE_BY_SIDE}px) {
+ .metric-grid[data-has-globe] { grid-template-columns:repeat(2,minmax(0,1fr)) minmax(236px,1.15fr); }
+ .metric-grid[data-has-globe] > .globe-card { grid-column:3; grid-row:1/3; height:auto; min-height:0; }
+}
 @media (min-width:${BREAKPOINTS.wide}px) {
- .metric-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .metric-grid:not([data-has-globe]) { grid-template-columns:repeat(4,minmax(0,1fr)); }
  ${FT} .wide-cell { display:table-cell !important; }
  ${FT} .server-name { width:${FLEET_COLUMNS.wide.name}; }
  ${FT} .server-status { width:${FLEET_COLUMNS.wide.status}; }

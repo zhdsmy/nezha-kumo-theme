@@ -28,6 +28,7 @@
     "overview": {
         "nodes": "Nodes online",
         "bandwidth": "Bandwidth",
+        "regions": "Regions",
         "cost": "Monthly fees",
         "costYear": "Yearly fees",
         "actualCost": "Monthly cost",

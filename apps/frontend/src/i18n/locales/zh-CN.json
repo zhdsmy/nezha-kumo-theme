@@ -25,6 +25,7 @@
     "overview": {
         "nodes": "在线节点",
         "bandwidth": "实时带宽",
+        "regions": "地区分布",
         "cost": "月度费用",
         "costYear": "年度费用",
         "actualCost": "月度成本",

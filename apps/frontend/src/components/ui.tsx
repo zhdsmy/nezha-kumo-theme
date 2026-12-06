@@ -235,7 +235,10 @@ export function Loading({ variant = "home" }: { variant?: LoadingVariant } = {})
             {variant === "home" && (
                 <div aria-hidden="true">
                     {showOverview && (
-                        <div className="metric-grid">
+                        <div
+                            className="metric-grid"
+                            data-has-globe={showRegions ? "true" : undefined}
+                        >
                             {Array.from({ length: 4 }, (_, i) => (
                                 <div key={i} className="metric-tile">
                                     <div className="tile-heading">
@@ -271,6 +274,18 @@ export function Loading({ variant = "home" }: { variant?: LoadingVariant } = {})
                                     </div>
                                 </div>
                             ))}
+                            {showRegions && (
+                                <div className="globe-card">
+                                    <div className="globe-heading">
+                                        <div
+                                            className="tile-label flex items-center"
+                                            style={{ height: "1lh" }}
+                                        >
+                                            <SkeletonLine minWidth={35} maxWidth={50} />
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     )}
                     <div className="servers-section">

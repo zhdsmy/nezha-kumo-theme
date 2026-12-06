@@ -133,6 +133,7 @@ test.describe("touch controls", () => {
             }
             const list = rail.getByRole("tablist")
             const arrow = rail.locator("[data-side=end][aria-hidden=false]")
+            await rail.scrollIntoViewIfNeeded()
             if (width === 375) await expect(arrow).toBeVisible()
             if (await arrow.count()) {
                 const bounds = await geometry(list)
