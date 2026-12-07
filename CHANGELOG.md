@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.10] - 2026-12-07
+
+- Globe markers that would overlap now move apart a little instead of merging, so close regions such as Hong Kong and Taiwan show as two markers you can click on their own. Markers that sit almost on the same spot, such as Hong Kong and Macau, still merge into one.
+
 ## [1.0.9] - 2026-12-07
 
 - Clicking a marker on the globe now scrolls the region tabs so the picked region's tab is in view; the same happens when a link opens the page with a region already picked.
