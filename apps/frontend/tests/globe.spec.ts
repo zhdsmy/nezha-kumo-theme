@@ -3,6 +3,7 @@ import { type Page, expect, test } from "@playwright/test"
 import {
     REGION_COORDS,
     type RegionMarkerInput,
+    clampLat,
     clusterMarkers,
     computeSphereMetrics,
     prepareCamera,
@@ -16,6 +17,7 @@ declare global {
         __nktRafCount?: number
         __nktHomeRenders?: number
         __nktDprListeners?: (() => void)[]
+        __nktTouchPrevented?: boolean[]
     }
 }
 
@@ -712,6 +714,132 @@ test.describe("overview dot-matrix globe", () => {
         ).toBeGreaterThan(35)
         await canvas.click({ position: { x: draggedCn.x, y: draggedCn.y } })
         await expect(page).toHaveURL(/\/\?region=CN$/)
+    })
+
+    test("a touch that starts on the sphere tilts the globe and keeps the page still; one beside it does neither", async ({
+        browser,
+        baseURL,
+    }) => {
+        const context = await browser.newContext({
+            viewport: { width: 375, height: 812 },
+            hasTouch: true,
+            reducedMotion: "reduce",
+        })
+        const page = await context.newPage()
+        try {
+            await page.addInitScript(() => localStorage.setItem("nkt:language", "en"))
+            await mockNezha(page)
+            await page.goto(`${baseURL}/`)
+            const canvas = page.locator(".globe-card canvas.globe-canvas")
+            await expect(canvas).toBeVisible()
+            await expect(page.locator("[data-server]")).toHaveCount(20)
+            const box = (await canvas.boundingBox())!
+            const { cx, cy, radius } = computeSphereMetrics(box.width, box.height)
+            // The canvas corner is on the card but outside the sphere disk.
+            expect(Math.hypot(cx - 3, cy - 3)).toBeGreaterThan(radius)
+
+            const touchDrag = (fromX: number, fromY: number, dy: number) =>
+                page.evaluate(
+                    ({ fromX, fromY, dy }) => {
+                        const el = document.querySelector<HTMLCanvasElement>(
+                            ".globe-card canvas.globe-canvas",
+                        )!
+                        const r = el.getBoundingClientRect()
+                        const fire = (type: string, step: number) =>
+                            el.dispatchEvent(
+                                new PointerEvent(type, {
+                                    bubbles: true,
+                                    pointerId: 9,
+                                    pointerType: "touch",
+                                    isPrimary: true,
+                                    buttons: type === "pointerup" ? 0 : 1,
+                                    clientX: r.left + fromX,
+                                    clientY: r.top + fromY + (dy * step) / 7,
+                                }),
+                            )
+                        fire("pointerdown", 0)
+                        for (let step = 1; step <= 7; step++) fire("pointermove", step)
+                        fire("pointerup", 7)
+                    },
+                    { fromX, fromY, dy },
+                )
+            const regions: [string, number][] = [
+                ["CN", 6],
+                ["HK", 6],
+                ["US", 5],
+                ["BR", 1],
+                ["JP", 1],
+            ]
+            const inputs: RegionMarkerInput[] = regions.map(([code, total]) => ({
+                code,
+                total,
+                online: total,
+                lat: REGION_COORDS[code][0],
+                lon: REGION_COORDS[code][1],
+            }))
+            const markerAt = (lat: number, lon: number, picked: string | null, code: string) => {
+                const clusters = clusterMarkers(
+                    inputs,
+                    prepareCamera(lat, lon),
+                    cx,
+                    cy,
+                    radius,
+                    picked,
+                )
+                const found = clusters.find((c) => c.members.some((m) => m.code === code))!
+                return { x: found.x, y: found.y }
+            }
+
+            // Only a touch that starts on the sphere cancels the page's own scrolling. Real taps go
+            // through the browser's touch input; a listener after the canvas's reads the result.
+            await page.evaluate(() => {
+                window.__nktTouchPrevented = []
+                document.addEventListener("touchstart", (e) =>
+                    window.__nktTouchPrevented!.push(e.defaultPrevented),
+                )
+            })
+            const center = weightedCameraCenter(inputs)
+            const allView = clusterMarkers(
+                inputs,
+                prepareCamera(center.lat, center.lon),
+                cx,
+                cy,
+                radius,
+                null,
+            )
+            const bare = [
+                [0, 0],
+                [0, 60],
+                [0, -60],
+                [60, 0],
+                [-60, 0],
+            ]
+                .map(([dx, dy]) => ({ x: cx + dx, y: cy + dy }))
+                .find((p) =>
+                    allView.every((c) => Math.hypot(c.x - p.x, c.y - p.y) > c.radius + 24),
+                )!
+            await canvas.tap({ position: bare })
+            await canvas.tap({ position: { x: 3, y: 3 } })
+            expect(await page.evaluate(() => window.__nktTouchPrevented)).toEqual([true, false])
+            await expect(page).toHaveURL(/\/$/)
+
+            // A vertical drag from the corner leaves the camera alone: CN is still where it was.
+            await touchDrag(3, 3, 70)
+            await canvas.tap({ position: markerAt(center.lat, center.lon, null, "CN") })
+            await expect(page).toHaveURL(/\/\?region=CN$/)
+
+            // The same drag on the sphere tilts it by the dragged distance, so HK moves with it.
+            const [cnLat, cnLon] = REGION_COORDS.CN
+            await touchDrag(cx, cy, -70)
+            const tiltedLat = clampLat(cnLat - (70 * (180 / Math.PI)) / Math.max(60, radius))
+            const hkBefore = markerAt(cnLat, cnLon, "CN", "HK")
+            const hkAfter = markerAt(tiltedLat, cnLon, "CN", "HK")
+            expect(Math.hypot(hkAfter.x - hkBefore.x, hkAfter.y - hkBefore.y)).toBeGreaterThan(35)
+            await canvas.tap({ position: hkAfter })
+            await expect(page).toHaveURL(/\/\?region=HK$/)
+        } finally {
+            await context.close()
+        }
     })
 
     test("rebuilds the canvas backing store when the screen pixel ratio changes", async ({

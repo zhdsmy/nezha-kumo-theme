@@ -804,6 +804,14 @@ export default function GlobeCard({
         let dragVelLat = 0
         let movedBeyondSlop = false
         let captured = false
+        // Mouse and pen drags tilt the globe; a touch drag tilts it only when it starts on the sphere.
+        let tiltable = false
+
+        const onSphere = (clientX: number, clientY: number) => {
+            const rect = canvas.getBoundingClientRect()
+            const { cx, cy, radius } = computeSphereMetrics(s.width, s.height)
+            return Math.hypot(clientX - rect.left - cx, clientY - rect.top - cy) <= radius
+        }
 
         const updateCursor = (hit: MarkerCluster | null) => {
             if (s.dragging) {
@@ -844,6 +852,7 @@ export default function GlobeCard({
             if (e.pointerType === "mouse" && (e.button !== 0 || e.ctrlKey)) return
             activePointerId = e.pointerId
             pointerType = e.pointerType
+            tiltable = pointerType !== "touch" || onSphere(e.clientX, e.clientY)
             downX = e.clientX
             downY = e.clientY
             lastX = e.clientX
@@ -898,7 +907,7 @@ export default function GlobeCard({
                         const { radius } = computeSphereMetrics(s.width, s.height)
                         const degPerPx = RAD_TO_DEG / Math.max(60, radius)
                         const dLon = -dx * degPerPx
-                        const dLat = pointerType === "touch" ? 0 : dy * degPerPx
+                        const dLat = tiltable ? dy * degPerPx : 0
 
                         s.camLon = wrapLon(s.camLon + dLon)
                         if (dLat !== 0) {
@@ -983,6 +992,12 @@ export default function GlobeCard({
             }
         }
 
+        // A touch that starts on the sphere drags the globe in every direction, so the page must not
+        // scroll for it. Touches on the rest of the canvas keep `touch-action: pan-y` page scrolling.
+        const onTouchStart = (e: TouchEvent) => {
+            const touch = e.touches[0]
+            if (e.touches.length === 1 && onSphere(touch.clientX, touch.clientY)) e.preventDefault()
+        }
         const onPointerUp = (e: PointerEvent) => finishPointer(e, true)
         const onPointerCancel = (e: PointerEvent) => finishPointer(e, false)
         const onLostPointerCapture = () => abortPointer()
@@ -994,6 +1009,7 @@ export default function GlobeCard({
             }
         }
 
+        canvas.addEventListener("touchstart", onTouchStart, { passive: false })
         canvas.addEventListener("pointerdown", onPointerDown)
         canvas.addEventListener("pointermove", onPointerMove)
         canvas.addEventListener("pointerup", onPointerUp)
@@ -1012,6 +1028,7 @@ export default function GlobeCard({
             io.disconnect()
             document.removeEventListener("visibilitychange", onVisibility)
             motionMedia.removeEventListener("change", onMotionChange)
+            canvas.removeEventListener("touchstart", onTouchStart)
             canvas.removeEventListener("pointerdown", onPointerDown)
             canvas.removeEventListener("pointermove", onPointerMove)
             canvas.removeEventListener("pointerup", onPointerUp)
