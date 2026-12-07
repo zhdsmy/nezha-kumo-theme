@@ -176,7 +176,7 @@ test.describe("overview dot-matrix globe", () => {
         // 3. Hovering CN marker shows flag + regionName + online/total tooltip; clicking selects CN
         const cnAllPos = markerPointOnCanvas(allRegions, box.width, box.height, null, "CN")
         await canvas.hover({ position: cnAllPos })
-        const tooltip = globeCard.locator(".globe-tooltip")
+        const tooltip = globeCard.locator('.globe-tooltip[role="tooltip"]')
         await expect(tooltip).toBeVisible()
         await expect(tooltip.locator("img.region-flag")).toHaveAttribute("src", "/flags/cn.svg")
         await expect(tooltip).toContainText("China")
@@ -185,8 +185,10 @@ test.describe("overview dot-matrix globe", () => {
         await canvas.click({ position: cnAllPos })
         await expect(page).toHaveURL(/\/\?region=CN$/)
         await expect(globeCard).toHaveAttribute("data-selected-region", "CN")
-        // Stale tooltip hides when selection changes and camera jumps to CN
+        // Stale tooltip hides when selection changes and camera jumps to CN; the pick keeps a label
         await expect(tooltip).toHaveCount(0)
+        const pin = globeCard.locator('.globe-tooltip[aria-hidden="true"]')
+        await expect(pin).toHaveText(/China.*6\/6/)
         await expect(page.locator("[data-server]")).toHaveCount(6)
         await expect(regionTabs.getByRole("tab", { name: /CN/ })).toHaveAttribute(
             "aria-selected",
@@ -250,6 +252,66 @@ test.describe("overview dot-matrix globe", () => {
         await canvas.click({ position: cnSinglePos })
         await expect(page).not.toHaveURL(/region=/)
         await expect(page.locator("[data-server]")).toHaveCount(3)
+    })
+
+    test("reveals the picked tab in the region strip and labels the picked marker", async ({
+        page,
+    }) => {
+        await mockNezha(page)
+        await page.addInitScript(() => localStorage.setItem("nkt:language", "en"))
+        await page.setViewportSize({ width: 375, height: 812 })
+        await page.goto("/?region=CN")
+
+        const globeCard = page.locator(".globe-card")
+        const canvas = globeCard.locator("canvas.globe-canvas")
+        await expect(globeCard).toHaveAttribute("data-selected-region", "CN")
+        const pin = globeCard.locator('.globe-tooltip[aria-hidden="true"]')
+        await expect(pin).toHaveText(/China.*6\/6/)
+
+        // How far the tab sits under an edge fade or outside the strip (0 = fully shown). A side
+        // fades only while the strip can still scroll that way.
+        const tabOverflow = (code: string) =>
+            page.evaluate((c) => {
+                const list = document.querySelector<HTMLElement>(".region-tabs .kumo-tabs-list")!
+                const tab = [...list.querySelectorAll<HTMLElement>('[role="tab"]')].find((el) =>
+                    el.textContent?.includes(c),
+                )!
+                const fade = parseFloat(getComputedStyle(list).scrollPaddingLeft)
+                const box = list.getBoundingClientRect()
+                const r = tab.getBoundingClientRect()
+                const start = box.left + (list.hasAttribute("data-overflow-start") ? fade : 0)
+                const end = box.right - (list.hasAttribute("data-overflow-end") ? fade : 0)
+                return Math.max(0, start - r.left, r.right - end)
+            }, code)
+        expect(await tabOverflow("JP")).toBeGreaterThan(0)
+
+        const box = (await canvas.boundingBox())!
+        const regions: [string, number][] = [
+            ["CN", 6],
+            ["HK", 6],
+            ["US", 5],
+            ["BR", 1],
+            ["JP", 1],
+        ]
+        await canvas.click({
+            position: markerPointOnCanvas(regions, box.width, box.height, "CN", "JP"),
+        })
+        await expect(page).toHaveURL(/\/\?region=JP$/)
+        await expect.poll(() => tabOverflow("JP")).toBeLessThan(1)
+        await expect(pin).toHaveText(/Japan\s*1\/1/)
+        // The label stays over the picked marker, which the camera has centred.
+        const pinBox = (await pin.boundingBox())!
+        expect(Math.abs(pinBox.x + pinBox.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(
+            1,
+        )
+        expect(pinBox.y + pinBox.height).toBeLessThan(box.y + box.height / 2)
+
+        // A middle tab from the address: scrolling to it brings in the start button, which
+        // narrows the strip, and the tab must still clear the end fade afterwards.
+        await page.goto("/?region=US")
+        await expect(globeCard).toHaveAttribute("data-selected-region", "US")
+        await expect.poll(() => tabOverflow("US")).toBeLessThan(1)
+        expect(await tabOverflow("US")).toBeLessThan(1)
     })
 
     test("aligns globe and tile grid across 375–1440, fold transitions, scrolled .nk-main, and matches no-globe baseline when showRegions is off", async ({

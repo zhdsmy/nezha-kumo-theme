@@ -105,6 +105,26 @@ interface HoverAnchor {
     cardWidth: number
 }
 
+interface PinAnchor {
+    x: number
+    y: number
+    cardWidth: number
+}
+
+/** Places a tooltip above its marker (below near the top edge), kept inside the card. */
+function placeTooltip({ x, y, cardWidth }: PinAnchor) {
+    const clampedX = Math.max(
+        TOOLTIP_HALF_WIDTH_CLAMP_PX,
+        Math.min(Math.max(TOOLTIP_HALF_WIDTH_CLAMP_PX, cardWidth - TOOLTIP_HALF_WIDTH_CLAMP_PX), x),
+    )
+    const placeBelow = y < TOOLTIP_FLIP_TOP_PX
+    return {
+        left: `${clampedX}px`,
+        top: `${placeBelow ? y + TOOLTIP_OFFSET_BELOW_PX : y - TOOLTIP_OFFSET_ABOVE_PX}px`,
+        transform: placeBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
+    } as const
+}
+
 export interface RegionHoverChannel {
     get: () => string | null
     set: (code: string | null) => void
@@ -187,6 +207,9 @@ export default function GlobeCard({
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const probeRef = useRef<HTMLSpanElement>(null)
     const [hoverAnchor, setHoverAnchor] = useState<HoverAnchor | null>(null)
+    // The picked region keeps a label on its marker so touch screens, which never hover, can
+    // read which region and how many servers the tap chose.
+    const [pinAnchor, setPinAnchor] = useState<PinAnchor | null>(null)
 
     const regionTotalsMap = useMemo(() => new Map(regions), [regions])
 
@@ -256,6 +279,9 @@ export default function GlobeCard({
         hoveredPrimary: string | null
         hoverX: number
         hoverY: number
+        pinShown: boolean
+        pinX: number
+        pinY: number
         lastClusters: MarkerCluster[]
         palette: ResolvedPalette | null
         backdropKey: string
@@ -298,6 +324,9 @@ export default function GlobeCard({
             hoveredPrimary: null,
             hoverX: 0,
             hoverY: 0,
+            pinShown: false,
+            pinX: 0,
+            pinY: 0,
             lastClusters: [],
             palette: null,
             backdropKey: "",
@@ -548,6 +577,19 @@ export default function GlobeCard({
                         cardWidth: s.width,
                     })
                 }
+            }
+
+            const pinned = s.pickedRegion === null ? undefined : clusters.find((c) => c.selected)
+            if (!pinned) {
+                if (s.pinShown) {
+                    s.pinShown = false
+                    setPinAnchor(null)
+                }
+            } else if (!s.pinShown || Math.hypot(pinned.x - s.pinX, pinned.y - s.pinY) > 0.75) {
+                s.pinShown = true
+                s.pinX = pinned.x
+                s.pinY = pinned.y
+                setPinAnchor({ x: pinned.x, y: pinned.y, cardWidth: s.width })
             }
 
             const hasSelection = s.pickedRegion !== null
@@ -1048,25 +1090,7 @@ export default function GlobeCard({
             .filter((row) => row.total > 0)
     }, [hoverAnchor, onlineByRegion, regionTotalsMap])
 
-    const tooltipStyle = useMemo(() => {
-        if (!hoverAnchor) return undefined
-        const clampedX = Math.max(
-            TOOLTIP_HALF_WIDTH_CLAMP_PX,
-            Math.min(
-                Math.max(
-                    TOOLTIP_HALF_WIDTH_CLAMP_PX,
-                    hoverAnchor.cardWidth - TOOLTIP_HALF_WIDTH_CLAMP_PX,
-                ),
-                hoverAnchor.x,
-            ),
-        )
-        const placeBelow = hoverAnchor.y < TOOLTIP_FLIP_TOP_PX
-        return {
-            left: `${clampedX}px`,
-            top: `${placeBelow ? hoverAnchor.y + TOOLTIP_OFFSET_BELOW_PX : hoverAnchor.y - TOOLTIP_OFFSET_ABOVE_PX}px`,
-            transform: placeBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
-        } as const
-    }, [hoverAnchor])
+    const pinTotal = pickedRegion ? (regionTotalsMap.get(pickedRegion) ?? 0) : 0
 
     return (
         <div
@@ -1083,25 +1107,57 @@ export default function GlobeCard({
             <span ref={probeRef} className="sr-only" aria-hidden="true" />
             <canvas ref={backdropRef} className="globe-backdrop" aria-hidden="true" />
             <canvas ref={canvasRef} className="globe-canvas" role="img" aria-label={summaryLabel} />
-            {tooltipRows.length > 0 && (
-                <div className="globe-tooltip" style={tooltipStyle} role="tooltip">
+            {hoverAnchor && tooltipRows.length > 0 ? (
+                <div className="globe-tooltip" style={placeTooltip(hoverAnchor)} role="tooltip">
                     {tooltipRows.map((m) => (
-                        <div
+                        <TooltipRow
                             key={m.code}
-                            className="globe-tooltip-row"
-                            data-active={pickedRegion === m.code ? "true" : undefined}
-                        >
-                            <RegionFlag code={m.code} />
-                            <span className="globe-tooltip-name">
-                                {regionName(m.code, i18n.language)}
-                            </span>
-                            <span className="globe-tooltip-count num">
-                                {fed ? m.online : "—"}/{m.total}
-                            </span>
-                        </div>
+                            {...m}
+                            active={pickedRegion === m.code}
+                            fed={fed}
+                            language={i18n.language}
+                        />
                     ))}
                 </div>
+            ) : (
+                pinAnchor &&
+                pickedRegion &&
+                pinTotal > 0 && (
+                    <div
+                        className="globe-tooltip"
+                        style={placeTooltip(pinAnchor)}
+                        aria-hidden="true"
+                    >
+                        <TooltipRow
+                            code={pickedRegion}
+                            online={onlineByRegion[pickedRegion] ?? 0}
+                            total={pinTotal}
+                            active
+                            fed={fed}
+                            language={i18n.language}
+                        />
+                    </div>
+                )
             )}
+        </div>
+    )
+}
+
+function TooltipRow(props: {
+    code: string
+    online: number
+    total: number
+    active: boolean
+    fed: boolean
+    language: string
+}) {
+    return (
+        <div className="globe-tooltip-row" data-active={props.active ? "true" : undefined}>
+            <RegionFlag code={props.code} />
+            <span className="globe-tooltip-name">{regionName(props.code, props.language)}</span>
+            <span className="globe-tooltip-count num">
+                {props.fed ? props.online : "—"}/{props.total}
+            </span>
         </div>
     )
 }

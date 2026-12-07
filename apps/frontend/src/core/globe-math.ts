@@ -9,8 +9,8 @@ export const CULL_Z = 0.02
 /** Number of quantized brightness/alpha buckets for batched dot rendering. */
 export const LIGHT_BUCKETS = 16
 
-/** Latitude band count for equal-latitude staggered dot sampling (~3.2° per band). */
-const LAT_BANDS = 56
+/** Latitude band count for equal-latitude staggered dot sampling (~2.3° per band, ~2,400 land dots). */
+const LAT_BANDS = 79
 
 /** Camera latitude limits during weighted auto-aim and user vertical drag. */
 export const MAX_AUTO_LAT_DEG = 45

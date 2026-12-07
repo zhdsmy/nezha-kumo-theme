@@ -48,6 +48,7 @@ import type { NodeInfo, Snapshot } from "@/core/model"
 import { regionName, stripFlag } from "@/core/region"
 import { readStorage, writeStorage } from "@/core/storage"
 import { dailyTraffic, hasDailyCounters, mergeHistoryTail, summariseFleetDay } from "@/core/summary"
+import { revealTabScroll } from "@/core/tab-strip"
 import { uiLabels } from "@/i18n"
 import { Button, DropdownMenu, InputGroup, Table, Tabs, Tooltip } from "@cloudflare/kumo"
 import { Page } from "@nezha-kumo/ui"
@@ -415,6 +416,46 @@ export function HomePage() {
             hoverChannel.set(null)
         }
     }, [offerRegions, regions, hoverChannel])
+    const regionTabsRef = useRef<HTMLDivElement>(null)
+    const regionTabsShown = useRef(false)
+    // Kumo scrolls a tab into view only when that tab is clicked; a pick from the globe or the
+    // address must also bring the chosen tab out from under the strip's edge fade. Measure a frame
+    // later: Kumo shows its scroll buttons after this commit, which narrows the strip.
+    useEffect(() => {
+        const frame = requestAnimationFrame(() => {
+            const strip = regionTabsRef.current
+            const list = strip?.querySelector<HTMLElement>(".kumo-tabs-list")
+            const tab = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+            if (!strip || !list || !tab) {
+                regionTabsShown.current = false
+                return
+            }
+            const box = list.getBoundingClientRect()
+            const r = tab.getBoundingClientRect()
+            const offset = list.scrollLeft - box.left - list.clientLeft
+            const button = strip.querySelector<HTMLElement>(
+                '[data-kumo-part="overflow-control"]:not([aria-hidden="true"])',
+            )
+            const target = revealTabScroll({
+                scrollLeft: list.scrollLeft,
+                clientWidth: list.clientWidth,
+                scrollWidth: list.scrollWidth,
+                tabStart: r.left + offset,
+                tabEnd: r.right + offset,
+                fade: parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0,
+                button: button?.offsetWidth ?? 0,
+                canScrollStart: list.hasAttribute("data-overflow-start"),
+                canScrollEnd: list.hasAttribute("data-overflow-end"),
+            })
+            const smooth =
+                regionTabsShown.current && !matchMedia("(prefers-reduced-motion: reduce)").matches
+            regionTabsShown.current = true
+            if (target !== null) {
+                list.scrollTo({ left: target, behavior: smooth ? "smooth" : "auto" })
+            }
+        })
+        return () => cancelAnimationFrame(frame)
+    }, [pickedRegion, offerRegions])
     const [view, setView] = useState<View>(() =>
         readPreference<string>("nkt:view", "cards") === "compact" ? "compact" : "cards",
     )
@@ -916,7 +957,7 @@ export function HomePage() {
                     </div>
                 </div>
                 {offerRegions && (
-                    <div aria-label={t("toolbar.regions")}>
+                    <div ref={regionTabsRef} aria-label={t("toolbar.regions")}>
                         <Tabs
                             variant="segmented"
                             className="region-tabs"

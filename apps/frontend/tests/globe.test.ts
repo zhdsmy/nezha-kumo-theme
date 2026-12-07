@@ -74,7 +74,7 @@ describe("globe Natural Earth data", () => {
 
         const dots = getLandDots()
         expect(dots.length % 3).toBe(0)
-        expect(dots.length / 3).toBeGreaterThan(1000)
+        expect(dots.length / 3).toBeGreaterThan(2000)
         for (let i = 0; i < dots.length; i += 3) {
             const len = Math.hypot(dots[i], dots[i + 1], dots[i + 2])
             expect(len).toBeCloseTo(1, 5)
