@@ -697,6 +697,20 @@ export default function GlobeCard({
         ro.observe(canvas)
         syncSize()
 
+        // Moving the window to a screen with another pixel ratio keeps the CSS size, so the
+        // ResizeObserver stays quiet; a resolution query that stops matching reports the move.
+        let dprQuery: MediaQueryList | null = null
+        function watchDpr() {
+            dprQuery?.removeEventListener("change", onDprChange)
+            dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+            dprQuery.addEventListener("change", onDprChange)
+        }
+        function onDprChange() {
+            syncSize()
+            watchDpr()
+        }
+        watchDpr()
+
         const io = new IntersectionObserver(
             (entries) => {
                 const entry = entries[entries.length - 1]
@@ -952,6 +966,7 @@ export default function GlobeCard({
         return () => {
             stopLoop()
             ro.disconnect()
+            dprQuery?.removeEventListener("change", onDprChange)
             io.disconnect()
             document.removeEventListener("visibilitychange", onVisibility)
             motionMedia.removeEventListener("change", onMotionChange)

@@ -14,7 +14,15 @@ import {
 import type { RegionHoverChannel } from "@/components/GlobeCard"
 import { RegionFlag } from "@/components/RegionFlag"
 import { useBilling } from "@/components/billing"
-import { Meter, NoData, PageFootnote, Spark, Status, Tile } from "@/components/ui"
+import {
+    GLOBE_PLACEABLE_KEY,
+    Meter,
+    NoData,
+    PageFootnote,
+    Spark,
+    Status,
+    Tile,
+} from "@/components/ui"
 import { onlineMonthlyCost } from "@/core/cost"
 import {
     matchGroups,
@@ -351,6 +359,11 @@ export function HomePage() {
             regions.some(([code]) => GLOBE_CODES.has(code)),
         [globeFailed, settings.showOverview, settings.showRegions, regions],
     )
+    // Judged on the whole fleet, which a later page load starts from, not on the current filter.
+    const globePlaceable = useMemo(() => all.some((n) => GLOBE_CODES.has(n.region)), [all])
+    useEffect(() => {
+        if (all.length > 0) writeStorage(GLOBE_PLACEABLE_KEY, String(globePlaceable))
+    }, [all.length, globePlaceable])
     const prevOnlineRef = useRef<Record<string, number>>({})
     const onlineByRegion = useMemo(() => {
         if (!hasGlobe) return prevOnlineRef.current

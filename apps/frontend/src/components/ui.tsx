@@ -222,12 +222,19 @@ function InfoPanelSkeleton({ rows }: { rows: number }) {
     )
 }
 
+/**
+ * "false" once a loaded fleet had no region the overview globe can place, so the next loading
+ * skeleton keeps the four-tile overview instead of reserving a globe card that never comes.
+ */
+export const GLOBE_PLACEABLE_KEY = "nkt:globe"
+
 export function Loading({ variant = "home" }: { variant?: LoadingVariant } = {}) {
     const { t } = useTranslation()
     const showOverview = useStore((s) => s.settings.showOverview)
     const showRegions = useStore((s) => s.settings.showRegions)
     const showBilling = useStore((s) => s.settings.showBilling)
     const compact = readStorage("nkt:view") === '"compact"'
+    const globe = showRegions && readStorage(GLOBE_PLACEABLE_KEY) !== "false"
 
     return (
         <div className="loading-state" role="status" aria-busy="true">
@@ -235,10 +242,7 @@ export function Loading({ variant = "home" }: { variant?: LoadingVariant } = {})
             {variant === "home" && (
                 <div aria-hidden="true">
                     {showOverview && (
-                        <div
-                            className="metric-grid"
-                            data-has-globe={showRegions ? "true" : undefined}
-                        >
+                        <div className="metric-grid" data-has-globe={globe ? "true" : undefined}>
                             {Array.from({ length: 4 }, (_, i) => (
                                 <div key={i} className="metric-tile">
                                     <div className="tile-heading">
@@ -274,7 +278,7 @@ export function Loading({ variant = "home" }: { variant?: LoadingVariant } = {})
                                     </div>
                                 </div>
                             ))}
-                            {showRegions && (
+                            {globe && (
                                 <div className="globe-card">
                                     <div className="globe-heading">
                                         <div

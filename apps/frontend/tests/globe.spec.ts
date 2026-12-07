@@ -15,6 +15,7 @@ declare global {
     interface Window {
         __nktRafCount?: number
         __nktHomeRenders?: number
+        __nktDprListeners?: (() => void)[]
     }
 }
 
@@ -535,7 +536,20 @@ test.describe("overview dot-matrix globe", () => {
         await expect(page.locator(".metric-tile").nth(2).locator(".tile-sub")).toHaveText(
             "Since local midnight",
         )
-        await page.waitForTimeout(250)
+        // On a loaded machine those fetches keep rendering for a few seconds: count from a page
+        // that has rendered nothing for 750 ms.
+        let lastRenders = -1
+        await expect
+            .poll(
+                async () => {
+                    const renders = await page.evaluate(() => window.__nktHomeRenders ?? 0)
+                    const quiet = renders === lastRenders
+                    lastRenders = renders
+                    return quiet
+                },
+                { intervals: [750], timeout: 15_000 },
+            )
+            .toBe(true)
 
         // 1. Hovering region tabs triggers 0 HomePage re-renders
         const rendersBeforeHover = await page.evaluate(() => window.__nktHomeRenders ?? 0)
@@ -636,5 +650,86 @@ test.describe("overview dot-matrix globe", () => {
         ).toBeGreaterThan(35)
         await canvas.click({ position: { x: draggedCn.x, y: draggedCn.y } })
         await expect(page).toHaveURL(/\/\?region=CN$/)
+    })
+
+    test("rebuilds the canvas backing store when the screen pixel ratio changes", async ({
+        page,
+        browserName,
+    }) => {
+        test.skip(browserName !== "chromium", "pixel ratio emulation uses CDP")
+        // Headless Chromium changes devicePixelRatio under CDP emulation but never fires the
+        // resolution query's change event, so record the globe's listener and fire it by hand.
+        await page.addInitScript(() => {
+            const listeners: (() => void)[] = []
+            window.__nktDprListeners = listeners
+            const matchMedia = window.matchMedia.bind(window)
+            window.matchMedia = (query) => {
+                const list = matchMedia(query)
+                if (query.startsWith("(resolution:")) {
+                    const add = list.addEventListener.bind(list)
+                    list.addEventListener = ((type: string, listener: () => void) => {
+                        if (type === "change") listeners.push(listener)
+                        add(type, listener)
+                    }) as typeof list.addEventListener
+                }
+                return list
+            }
+        })
+        await mockNezha(page)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.goto("/")
+        const canvas = page.locator("canvas.globe-canvas")
+        await expect(canvas).toBeVisible()
+        const backing = () => canvas.evaluate((c) => (c as HTMLCanvasElement).width)
+        const cssWidth = await canvas.evaluate((c) => c.getBoundingClientRect().width)
+        await expect.poll(backing).toBe(Math.round(cssWidth))
+
+        // Same CSS size on a denser screen: the ResizeObserver stays quiet.
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+            width: 1440,
+            height: 900,
+            deviceScaleFactor: 2,
+            mobile: false,
+        })
+        expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2)
+        await page.evaluate(() => window.__nktDprListeners!.at(-1)!())
+        await expect.poll(backing).toBe(Math.round(cssWidth * 2))
+    })
+
+    test("loading skeleton reserves the globe card only while the last fleet had a placeable region", async ({
+        page,
+    }) => {
+        await mockNezha(page)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        let release = () => {}
+        const gate = new Promise<void>((resolve) => (release = resolve))
+        await page.route("**/api/v1/setting", async (route) => {
+            await gate
+            await route.fallback()
+        })
+        const skeleton = page.locator(".loading-state .metric-grid")
+
+        // First visit: nothing remembered, so the skeleton reserves the card.
+        await page.goto("/")
+        await expect(skeleton).toHaveAttribute("data-has-globe", "true")
+        await expect(skeleton.locator(".globe-card")).toHaveCount(1)
+        release()
+        await expect(page.locator("canvas.globe-canvas")).toBeVisible()
+        expect(await page.evaluate(() => localStorage.getItem("nkt:globe"))).toBe("true")
+
+        // A fleet without placeable regions leaves the four-tile skeleton.
+        await page.unrouteAll()
+        await mockNezha(page)
+        const held = new Promise<void>(() => {})
+        await page.route("**/api/v1/setting", async (route) => {
+            await held
+            await route.fallback()
+        })
+        await page.evaluate(() => localStorage.setItem("nkt:globe", "false"))
+        await page.reload()
+        await expect(skeleton).toBeVisible()
+        await expect(skeleton).not.toHaveAttribute("data-has-globe")
+        await expect(skeleton.locator(".globe-card")).toHaveCount(0)
     })
 })
