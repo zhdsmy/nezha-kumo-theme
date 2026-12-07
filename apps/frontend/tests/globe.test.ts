@@ -181,6 +181,9 @@ describe("marker clustering and click cycle rules", () => {
             for (let i = 1; i < clusters.length; i++) {
                 expect(clusters[i].z).toBeGreaterThanOrEqual(clusters[i - 1].z)
             }
+            for (const c of clusters) {
+                expect(Math.hypot(c.x - cx, c.y - cy)).toBeLessThanOrEqual(radius + 1e-6)
+            }
             for (let i = 0; i < clusters.length; i++) {
                 for (let j = i + 1; j < clusters.length; j++) {
                     const dist = Math.hypot(
@@ -220,5 +223,54 @@ describe("marker clustering and click cycle rules", () => {
         const single = { members: [inputs.find((m) => m.code === "JP")! as never] }
         expect(nextRegionOnClusterClick(single, null)).toBe("JP")
         expect(nextRegionOnClusterClick(single, "JP")).toBeNull()
+    })
+
+    it("nudges HK and TW apart instead of merging them, each by at most its own radius", () => {
+        // 375 px viewport: the live globe canvas is 341 x 274.
+        const { cx, cy, radius } = computeSphereMetrics(341, 274)
+        const inputs: RegionMarkerInput[] = [
+            ["HK", 7],
+            ["TW", 3],
+            ["CN", 4],
+        ].map(([code, total]) => ({
+            code: code as string,
+            total: total as number,
+            online: total as number,
+            lat: REGION_COORDS[code as string][0],
+            lon: REGION_COORDS[code as string][1],
+        }))
+        for (const [lat, lon] of [
+            [REGION_COORDS.HK[0], REGION_COORDS.HK[1]],
+            [REGION_COORDS.TW[0], REGION_COORDS.TW[1]],
+            [30, 100],
+        ]) {
+            const cam = prepareCamera(lat, lon)
+            const clusters = clusterMarkers(inputs, cam, cx, cy, radius, "HK")
+            expect(clusters.map((c) => c.members.map((m) => m.code)).sort()).toEqual([
+                ["CN"],
+                ["HK"],
+                ["TW"],
+            ])
+            const hk = clusters.find((c) => c.primaryCode === "HK")!
+            const tw = clusters.find((c) => c.primaryCode === "TW")!
+            expect(hk.selected).toBe(true)
+            expect(tw.selected).toBe(false)
+            const at = (code: string) => {
+                const [la, lo] = REGION_COORDS[code]
+                return projectLatLon(la, lo, cam, cx, cy, radius)!
+            }
+            // Without the nudge the two would overlap and merge.
+            expect(Math.hypot(at("HK").x - at("TW").x, at("HK").y - at("TW").y)).toBeLessThan(
+                hk.radius + tw.radius + MIN_MARKER_GAP_PX,
+            )
+            expect(Math.hypot(hk.x - tw.x, hk.y - tw.y)).toBeGreaterThanOrEqual(
+                hk.radius + tw.radius + MIN_MARKER_GAP_PX - 1e-6,
+            )
+            for (const c of clusters) {
+                const p = at(c.primaryCode)
+                expect(Math.hypot(c.x - p.x, c.y - p.y)).toBeLessThanOrEqual(c.radius + 1e-6)
+            }
+            expect(Math.hypot(hk.x - at("HK").x, hk.y - at("HK").y)).toBeLessThan(4)
+        }
     })
 })

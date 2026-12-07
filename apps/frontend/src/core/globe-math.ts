@@ -390,9 +390,134 @@ export interface MarkerCluster {
     selected: boolean
 }
 
+/** Sweep cap for marker avoidance; two markers settle in one sweep, small groups in a few. */
+const AVOID_SWEEPS = 24
+/** Extra push per separated pair, so float error cannot leave it a hair short of the gap. */
+const AVOID_SLOP_PX = 0.05
+
 /**
- * Projects precomputed markers and deterministically merges screen-overlapping markers
- * so no two output clusters have center distance < rA + rB + MIN_MARKER_GAP_PX.
+ * Moves a marker toward (x, y), at most its own radius from its anchor and never outside the
+ * sphere disk, and returns how far it moved.
+ */
+function placeMarker(
+    c: MarkerCluster,
+    x: number,
+    y: number,
+    anchorX: number,
+    anchorY: number,
+    cx: number,
+    cy: number,
+    sphereRadius: number,
+): number {
+    let ox = x - anchorX
+    let oy = y - anchorY
+    const offset = Math.hypot(ox, oy)
+    if (offset > c.radius) {
+        ox *= c.radius / offset
+        oy *= c.radius / offset
+    }
+    let nx = anchorX + ox
+    let ny = anchorY + oy
+    const fromCenter = Math.hypot(nx - cx, ny - cy)
+    if (fromCenter > sphereRadius) {
+        nx = cx + ((nx - cx) * sphereRadius) / fromCenter
+        ny = cy + ((ny - cy) * sphereRadius) / fromCenter
+    }
+    const moved = Math.hypot(nx - c.x, ny - c.y)
+    c.x = nx
+    c.y = ny
+    return moved
+}
+
+/**
+ * Index pairs [i, j, i, j, ...] that can still touch: each marker moves at most its own radius,
+ * so a pair whose anchors are farther apart than 2 (rA + rB) + MIN_MARKER_GAP_PX never overlaps.
+ */
+function nearPairs(
+    clusters: readonly MarkerCluster[],
+    anchorX: readonly number[],
+    anchorY: readonly number[],
+): number[] {
+    const pairs: number[] = []
+    for (let i = 0; i < clusters.length; i++) {
+        for (let j = i + 1; j < clusters.length; j++) {
+            const reach = 2 * (clusters[i].radius + clusters[j].radius) + MIN_MARKER_GAP_PX
+            if (Math.hypot(anchorX[i] - anchorX[j], anchorY[i] - anchorY[j]) < reach) {
+                pairs.push(i, j)
+            }
+        }
+    }
+    return pairs
+}
+
+/**
+ * Starts every marker at its projected anchor and pushes overlapping pairs apart. The caps in
+ * placeMarker keep each marker near its true place; pairs they cannot separate stay overlapping
+ * for the caller to merge.
+ */
+function avoidOverlaps(
+    clusters: MarkerCluster[],
+    pairs: readonly number[],
+    anchorX: readonly number[],
+    anchorY: readonly number[],
+    cx: number,
+    cy: number,
+    sphereRadius: number,
+): void {
+    for (let i = 0; i < clusters.length; i++) {
+        clusters[i].x = anchorX[i]
+        clusters[i].y = anchorY[i]
+    }
+    for (let sweep = 0; sweep < AVOID_SWEEPS; sweep++) {
+        let moved = 0
+        for (let k = 0; k < pairs.length; k += 2) {
+            const i = pairs[k]
+            const j = pairs[k + 1]
+            const a = clusters[i]
+            const b = clusters[j]
+            const minDist = a.radius + b.radius + MIN_MARKER_GAP_PX
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            const dist = Math.hypot(dx, dy)
+            if (dist >= minDist) continue
+            // Coincident centers have no direction; split them along x to stay deterministic.
+            if (dist < 1e-6) {
+                dx = 1
+                dy = 0
+            } else {
+                dx /= dist
+                dy /= dist
+            }
+            const push = (minDist - dist) / 2 + AVOID_SLOP_PX
+            moved += placeMarker(
+                a,
+                a.x - dx * push,
+                a.y - dy * push,
+                anchorX[i],
+                anchorY[i],
+                cx,
+                cy,
+                sphereRadius,
+            )
+            moved += placeMarker(
+                b,
+                b.x + dx * push,
+                b.y + dy * push,
+                anchorX[j],
+                anchorY[j],
+                cx,
+                cy,
+                sphereRadius,
+            )
+        }
+        if (moved < 1e-3) break
+    }
+}
+
+/**
+ * Projects precomputed markers and nudges screen-overlapping markers apart, each by at most its
+ * own radius and inside the sphere disk. Markers the nudge cannot separate merge
+ * deterministically, so no two output clusters have center distance < rA + rB + MIN_MARKER_GAP_PX.
  * Returned clusters are sorted back-to-front by `z` for direct painter's-order rendering.
  */
 export function clusterPreparedMarkers(
@@ -403,7 +528,7 @@ export function clusterPreparedMarkers(
     sphereRadius: number,
     pickedRegion: string | null,
 ): MarkerCluster[] {
-    const clusters: MarkerCluster[] = []
+    let clusters: MarkerCluster[] = []
     for (let i = 0; i < prepared.length; i++) {
         const m = prepared[i]
         const v = rotateVec3(m.wx, m.wy, m.wz, cam, projectScratch)
@@ -422,36 +547,52 @@ export function clusterPreparedMarkers(
         })
     }
 
-    let merged = true
-    while (merged) {
-        merged = false
-        for (let i = 0; i < clusters.length && !merged; i++) {
+    // Projected positions; a merged cluster's anchor is its members' weighted anchor.
+    let anchorX = clusters.map((c) => c.x)
+    let anchorY = clusters.map((c) => c.y)
+    for (;;) {
+        const pairs = nearPairs(clusters, anchorX, anchorY)
+        avoidOverlaps(clusters, pairs, anchorX, anchorY, cx, cy, sphereRadius)
+        // Merge the pairs the nudge left overlapping, each cluster at most once per round, then
+        // nudge again from the new anchors.
+        const absorbed = new Uint8Array(clusters.length)
+        const used = new Uint8Array(clusters.length)
+        let mergedAny = false
+        for (let k = 0; k < pairs.length; k += 2) {
+            const i = pairs[k]
+            const j = pairs[k + 1]
+            if (used[i] || used[j]) continue
             const a = clusters[i]
-            for (let j = i + 1; j < clusters.length; j++) {
-                const b = clusters[j]
-                const minDist = a.radius + b.radius + MIN_MARKER_GAP_PX
-                if (Math.hypot(a.x - b.x, a.y - b.y) < minDist) {
-                    const nextTotal = a.total + b.total
-                    const members = [...a.members, ...b.members].sort(compareMembers)
-                    clusters[i] = {
-                        primaryCode: members[0].code,
-                        members,
-                        total: nextTotal,
-                        online: a.online + b.online,
-                        x: (a.x * a.total + b.x * b.total) / nextTotal,
-                        y: (a.y * a.total + b.y * b.total) / nextTotal,
-                        z: (a.z * a.total + b.z * b.total) / nextTotal,
-                        radius: markerRadius(nextTotal),
-                        phase: members[0].phase,
-                        selected:
-                            pickedRegion !== null && members.some((m) => m.code === pickedRegion),
-                    }
-                    clusters.splice(j, 1)
-                    merged = true
-                    break
-                }
+            const b = clusters[j]
+            if (Math.hypot(a.x - b.x, a.y - b.y) >= a.radius + b.radius + MIN_MARKER_GAP_PX) {
+                continue
             }
+            const nextTotal = a.total + b.total
+            const members = [...a.members, ...b.members].sort(compareMembers)
+            anchorX[i] = (anchorX[i] * a.total + anchorX[j] * b.total) / nextTotal
+            anchorY[i] = (anchorY[i] * a.total + anchorY[j] * b.total) / nextTotal
+            clusters[i] = {
+                primaryCode: members[0].code,
+                members,
+                total: nextTotal,
+                online: a.online + b.online,
+                x: anchorX[i],
+                y: anchorY[i],
+                z: (a.z * a.total + b.z * b.total) / nextTotal,
+                radius: markerRadius(nextTotal),
+                phase: members[0].phase,
+                selected: pickedRegion !== null && members.some((m) => m.code === pickedRegion),
+            }
+            used[i] = 1
+            used[j] = 1
+            absorbed[j] = 1
+            mergedAny = true
         }
+        if (!mergedAny) break
+        const keep = (_: unknown, i: number) => absorbed[i] === 0
+        clusters = clusters.filter(keep)
+        anchorX = anchorX.filter(keep)
+        anchorY = anchorY.filter(keep)
     }
 
     clusters.sort((a, b) => a.z - b.z)
