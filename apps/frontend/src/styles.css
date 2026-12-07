@@ -248,9 +248,6 @@
 .metric-grid + .servers-section {
     margin-top: 32px;
 }
-.metric-grid[data-has-globe] + .servers-section {
-    margin-top: 14px;
-}
 .metric-grid > :last-child:nth-child(odd) {
     grid-column: 1/-1;
 }

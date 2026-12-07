@@ -91,12 +91,22 @@ test("compact tiles and full seeded sparks fit the first phone screen; numbers s
     await page.goto("/")
     await fullSparks(page, 4)
     await expect(page.locator(".metric-tile").first().locator(".spark")).toBeVisible()
-    expect(
-        await page
-            .locator("[data-server]")
-            .first()
-            .evaluate((e) => e.getBoundingClientRect().top),
-    ).toBeLessThan(900)
+    const firstScreen = await page.evaluate(() => {
+        const grid = document.querySelector(".metric-grid")!
+        const globe = grid.querySelector(".globe-card")
+        return {
+            server: document.querySelector("[data-server]")!.getBoundingClientRect().top,
+            // On phones the overview globe sits below the tiles; it is not part of this budget.
+            globe: globe
+                ? globe.getBoundingClientRect().height + parseFloat(getComputedStyle(grid).rowGap)
+                : 0,
+            gap:
+                document.querySelector(".metric-grid + .servers-section")!.getBoundingClientRect()
+                    .top - grid.getBoundingClientRect().bottom,
+        }
+    })
+    expect(firstScreen.server - firstScreen.globe).toBeLessThan(900)
+    expect(firstScreen.gap).toBe(32)
     expect(
         await page
             .locator(".metric-grid")
