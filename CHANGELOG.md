@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.11] - 2026-12-07
+
+- On phones, a drag that starts on the globe now turns it in every direction, including up and down, and the page stays still. A drag that starts beside the globe still scrolls the page.
+
 ## [1.0.10] - 2026-12-07
 
 - Globe markers that would overlap now move apart a little instead of merging, so close regions such as Hong Kong and Taiwan show as two markers you can click on their own. Markers that sit almost on the same spot, such as Hong Kong and Macau, still merge into one.
