@@ -140,7 +140,7 @@
 | `siteTitle`         | `string`                                                   | `""`       | 側邊欄與 `<title>` 中的自訂網站標題；留空時回退使用面板 `site_name`（或 `"Nezha"`）。    |
 | `showOverview`      | `boolean`                                                  | `true`     | 是否在首頁頂部顯示概覽指標卡片。                                                         |
 | `showCost`          | `boolean`                                                  | `true`     | 是否在首頁顯示週期費用選單（**每月費用**／**每年費用**）並啟用多幣別匯率換算。           |
-| `showRegions`       | `boolean`                                                  | `true`     | 是否在伺服器清單上方顯示地區國旗篩選列。                                                 |
+| `showRegions`       | `boolean`                                                  | `true`     | 是否在伺服器清單上方顯示地區國旗篩選列，並在概覽卡片旁顯示地球。                         |
 | `showGroups`        | `boolean`                                                  | `true`     | 是否在側邊欄顯示**群組**導覽並啟用依群組篩選。                                           |
 | `showBilling`       | `boolean`                                                  | `true`     | 是否顯示自 `public_note` 解析的方案費用、計費週期、到期時間與流量配額資訊。              |
 | `showOffline`       | `boolean`                                                  | `true`     | 是否在公開伺服器清單中納入離線伺服器（設為 `false` 時隱藏離線伺服器）。                  |

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.8] - 2026-12-07
+
+- The theme's home page shows a dot-matrix globe beside the overview tiles, with one marker for each region your servers are in. It works together with the region tabs: picking a tab turns the globe to that region, and clicking a marker picks the same tab and filters the list; click it again to show all regions. Hover a marker to see its online and total servers. Markers that would overlap merge into one, and clicking it steps through its regions. On phones the globe sits below the tiles, and a vertical swipe that starts on it still scrolls the page.
+- The globe spins slowly only while it is on screen and the tab is visible, and it stays still if your system asks for reduced motion. It loads after the rest of the page (about 11 KB compressed), and if it cannot load, the overview shows its four tiles as before. Setting `showRegions` or `showOverview` to `false` removes the globe.
+- The land outlines and region positions come from Natural Earth (public domain).
+
 ## [1.0.7] - 2026-12-04
 
 - The admin downloads much less before it shows anything. The login page used to load 2.7 MB of compressed JavaScript, most of it the icons of every sign-in provider Simple Icons knows; it now loads 342 KB, plus one small icon for each provider you configured. Each admin page, the web terminal included, downloads its code the first time you open it. If an update removes a page's code while the admin is open, the page reloads once instead of breaking.

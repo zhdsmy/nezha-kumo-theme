@@ -140,7 +140,7 @@
 | `siteTitle`         | `string`                                                   | `""`       | 侧边栏与 `<title>` 中的自定义站点标题；为空时回退使用面板 `site_name`（或 `"Nezha"`）。  |
 | `showOverview`      | `boolean`                                                  | `true`     | 是否在首页顶部显示概览指标卡片。                                                         |
 | `showCost`          | `boolean`                                                  | `true`     | 是否在首页显示周期费用汇总菜单（**月度费用** / **年度费用**）并启用多币种汇率换算。      |
-| `showRegions`       | `boolean`                                                  | `true`     | 是否在服务器列表上方显示地区国旗筛选栏。                                                 |
+| `showRegions`       | `boolean`                                                  | `true`     | 是否在服务器列表上方显示地区国旗筛选栏，并在概览卡片旁显示地球。                         |
 | `showGroups`        | `boolean`                                                  | `true`     | 是否在侧边栏显示**分组**导航并启用按分组筛选。                                           |
 | `showBilling`       | `boolean`                                                  | `true`     | 是否显示从 `public_note` 解析的套餐费用、计费周期、到期时间与流量配额信息。              |
 | `showOffline`       | `boolean`                                                  | `true`     | 是否在公开服务器列表中包含离线服务器（设为 `false` 时隐藏离线服务器）。                  |

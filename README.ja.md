@@ -140,7 +140,7 @@ Nezha ダッシュボードを開き、「**設定 → フロントエンド**�
 | `siteTitle`         | `string`                                                   | `""`       | サイドバーと `<title>` に表示するサイト名。空の場合はパネルの `site_name`（または `"Nezha"`）を使用します。        |
 | `showOverview`      | `boolean`                                                  | `true`     | ホーム画面上部に概要メトリクスタイルを表示します。                                                                 |
 | `showCost`          | `boolean`                                                  | `true`     | ホーム画面に定期料金メニュー（「**月額料金**」／「**年額料金**」）を表示し、為替換算を有効にします。               |
-| `showRegions`       | `boolean`                                                  | `true`     | サーバー一覧の上部に地域フラグのフィルターバーを表示します。                                                       |
+| `showRegions`       | `boolean`                                                  | `true`     | サーバー一覧の上部に地域フラグのフィルターバーを、概要タイルの横に地球儀を表示します。                             |
 | `showGroups`        | `boolean`                                                  | `true`     | サイドバーに「**グループ**」ナビゲーションを表示し、グループによる絞り込みを有効にします。                         |
 | `showBilling`       | `boolean`                                                  | `true`     | `public_note` から解析したプラン料金、請求サイクル、有効期限、転送量上限を表示します。                             |
 | `showOffline`       | `boolean`                                                  | `true`     | 公開サーバー一覧にオフラインのサーバーを含めます（`false` で非表示）。                                             |
