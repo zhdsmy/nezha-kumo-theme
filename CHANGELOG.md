@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.9] - 2026-12-07
+
+- Clicking a marker on the globe now scrolls the region tabs so the picked region's tab is in view; the same happens when a link opens the page with a region already picked.
+- The picked region keeps a label above its marker with its flag, name and online/total servers, so phones, which have no hover, show which region a tap picked.
+- The globe draws about twice as many land dots, so coastlines and smaller countries are easier to recognize.
+
 ## [1.0.8] - 2026-12-07
 
 - The theme's home page shows a dot-matrix globe beside the overview tiles, with one marker for each region your servers are in. It works together with the region tabs: picking a tab turns the globe to that region, and clicking a marker picks the same tab and filters the list; click it again to show all regions. Hover a marker to see its online and total servers. Markers that would overlap merge into one, and clicking it steps through its regions. On phones the globe sits below the tiles, and a vertical swipe that starts on it still scrolls the page.
