@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.12] - 2026-12-08
+
+- Server cards now show the plan bandwidth from the public note, such as 500Mbps, beside the expiry, which used to leave that slot empty. Cards whose note has no bandwidth show a dash.
+
 ## [1.0.11] - 2026-12-07
 
 - On phones, a drag that starts on the globe now turns it in every direction, including up and down, and the page stays still. A drag that starts beside the globe still scrolls the page.
