@@ -174,7 +174,10 @@ test("shows 7-day expiry attention, rolled auto-renewal, unknown-cycle auto-rene
 
     // Card expiry values and color levels
     const expiryDd = (id: number) =>
-        page.locator(`[data-server="${id}"] .card-facts div`).last().locator("dd")
+        page
+            .locator(`[data-server="${id}"] .card-facts div`)
+            .filter({ has: page.getByText("到期", { exact: true }) })
+            .locator("dd")
 
     await expect(expiryDd(101)).toHaveText("5 天后")
     await expect(expiryDd(101)).toHaveAttribute("data-level", "danger")
@@ -257,7 +260,10 @@ test("updates countdowns, attention status, and renewal dates live across midnig
     await page.goto("/")
 
     const expiryDd = (id: number) =>
-        page.locator(`[data-server="${id}"] .card-facts div`).last().locator("dd")
+        page
+            .locator(`[data-server="${id}"] .card-facts div`)
+            .filter({ has: page.getByText("到期", { exact: true }) })
+            .locator("dd")
 
     // Before midnight (Nov 18 23:59:50): 201 is 8 days (warn, not attention), 202 is 1 day (attention), 203 renews in 1 day
     await expect(expiryDd(201)).toHaveText("8 天后")

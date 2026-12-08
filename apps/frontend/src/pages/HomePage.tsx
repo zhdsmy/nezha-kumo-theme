@@ -180,6 +180,7 @@ function ServerFacts({ node, snap, showBilling }: RowProps) {
                 : [t("metric.price"), billing.price(node) || "—"],
             [t("metric.quota"), <QuotaFact node={node} text={billing.quota(node)} />],
             [t("metric.expiry"), expiry?.text || "—", expiry?.level],
+            [t("node.bandwidth"), node.bandwidth || "—"],
         )
     return (
         <dl className="card-facts">

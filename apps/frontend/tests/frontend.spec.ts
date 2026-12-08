@@ -16,7 +16,10 @@ test("fleet views, search shortcut and two-second data", async ({ page }) => {
     await expect(page.locator("aside.nk-sidebar")).toHaveAttribute("data-state", "expanded")
     await expect(page.locator(".topbar-title")).toBeHidden()
     // cards show every reading with nothing to expand
-    await expect(page.locator(".server-card").first().locator(".card-facts dt")).toHaveCount(7)
+    await expect(page.locator(".server-card").first().locator(".card-facts dt")).toHaveCount(8)
+    await expect(page.locator(".server-card").first().locator(".card-facts")).toContainText(
+        "Bandwidth1 Gbps",
+    )
     await expect(page.getByRole("button", { name: /Details/ })).toHaveCount(0)
     await page.getByRole("button", { name: "Compact", exact: true }).click()
     await expect(page.locator(".fleet-table .server-row")).toHaveCount(20)

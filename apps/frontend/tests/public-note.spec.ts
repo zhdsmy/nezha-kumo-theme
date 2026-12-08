@@ -87,6 +87,8 @@ for (const engine of ["chromium", "webkit"]) {
                     await target.goto(`${baseURL}/`)
                     const facts = target.locator('[data-server="6"] .card-facts')
                     await expect(facts).toContainText("1.00 TB")
+                    // No bandwidth in the note: the card keeps the slot and shows a dash.
+                    await expect(facts).toContainText("Bandwidth—")
                     await expect(facts.locator(".quota-fact")).toHaveCount(0)
                     await target.goto(`${baseURL}/server/6#overview`)
                     await target.locator("#node-subtab-network").click()
